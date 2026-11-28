@@ -37,7 +37,7 @@ CLONE_JSON_SCHEMA = """```json
 def format_profile_summary(dashboard_data: dict[str, Any]) -> str:
     scores = dashboard_data.get("scores", {})
     lines = [
-        f"- Estimated Score: {scores.get('total_score', 1120)} / 1600 "
+        f"- Estimated Score: {scores.get('total_score') or 'not set yet'} / 1600 "
         f"(R&W {scores.get('rw_score', 640)}, Math {scores.get('math_score', 480)}) | Goal: {dashboard_data.get('target_score', 1590)}",
         "- 8-Domain Bars (1 to 7):",
     ]
@@ -78,7 +78,7 @@ def build_master_coach_prompt(dashboard_data: dict[str, Any]) -> str:
     weakest = [d["name"] for d in dashboard_data.get("domains", []) if d["bars"] <= 5]
     weak_str = ", ".join(weakest) if weakest else "Module 2 Hard accuracy"
     return (
-        "Act as my Digital SAT tutor. I am preparing over 7 days to raise my score from my Practice 4 baseline (1120) to 1580-1600.\n\n"
+        "Act as my Digital SAT tutor. I am preparing over 7 days to raise my score from my current baseline to 1580-1600.\n\n"
         f"MY CURRENT PROFILE:\n{profile_txt}\n\n"
         f"WEAKEST AREAS RIGHT NOW: {weak_str}\n\n"
         "HOW TO WORK WITH ME:\n"

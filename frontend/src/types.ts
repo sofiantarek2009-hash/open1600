@@ -87,7 +87,7 @@ export interface DomainMastery {
   bars: number;
   baseline_bars: number;
   delta_bars: number;
-  difficulty_label: "Easy" | "Medium" | "Hard";
+  difficulty_label: "Not Started" | "Easy" | "Medium" | "Hard";
   accuracy_pct: number | null;
   attempts_count: number;
   correct_count: number;

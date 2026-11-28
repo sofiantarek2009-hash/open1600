@@ -88,7 +88,7 @@ export const MANUAL_SECTIONS: ManualSection[] = [
   {
     id: "score_jump",
     badge: "Strategy",
-    title: "4. How to Climb From ~1120 to 1580–1600",
+    title: "4. How to Climb From Your Starting Score to 1580–1600",
     summary:
       "Breaking into the upper 1500s requires three stages in strict order — skipping straight to full tests without fixing foundational leaks wastes hours.",
     steps: [

@@ -4,7 +4,7 @@
  * Implements:
  * - Adaptive Module 1 -> Hard/Standard Module 2 simulation & 400-1600 equating
  * - Exact College Board SPR fraction/decimal tolerance grading
- * - Bayesian 7-bar mastery + Practice 4 calibration
+ * - Bayesian 7-bar mastery + baseline calibration
  * - Compressed 7-day SM-2 spaced repetition for mistakes & custom vocabulary
  * - Gauntlet mode (Hard-only + 3-lives survival + time-pressure multipliers)
  * - Deep Analytics Engine (Accuracy x Speed Quadrant, Confidence Calibration, Desmos Speed Delta, Missing-to-1600 Prescriptions)
@@ -71,7 +71,7 @@ interface SeedBundle {
 }
 
 const SEED = rawSeed as unknown as SeedBundle;
-const STORAGE_KEY = "open1600_state_v1";
+const STORAGE_KEY = "open1600_state_v2";
 
 interface StoredAttempt extends SessionAttempt {
   attempted_at: string;
@@ -148,11 +148,11 @@ function defaultState(): PersistedState {
   }
   return {
     settings: {
-      baseline_score: 1120,
-      baseline_correct: 70,
-      baseline_total: 98,
-      practice_test_name: "Practice 4 Baseline",
-      target_score: 1590,
+      baseline_score: 0,
+      baseline_correct: 0,
+      baseline_total: 0,
+      practice_test_name: "Fresh Start",
+      target_score: 1600,
       test_date: "",
       timeframe_days: 7,
       onboarded: true,
@@ -287,6 +287,7 @@ export function gradeQuestionClient(q: Question, userAnswer?: string): boolean {
 }
 
 const SCORE_BANDS: Record<number, { min: number; max: number; label: string }> = {
+  0: { min: 0, max: 0, label: "Not set" },
   1: { min: 200, max: 360, label: "200–360" },
   2: { min: 370, max: 410, label: "370–410" },
   3: { min: 420, max: 460, label: "420–460" },
@@ -311,7 +312,8 @@ function scoreSection(m1Ok: number, m1Tot: number, m2Ok: number, m2Tot: number, 
   return Math.min(600, roundTo10(200 + 400 * Math.min(1, weighted)));
 }
 
-function diffLabel(bars: number): "Easy" | "Medium" | "Hard" {
+function diffLabel(bars: number): "Not Started" | "Easy" | "Medium" | "Hard" {
+  if (bars <= 0) return "Not Started";
   if (bars <= 3) return "Easy";
   if (bars <= 5) return "Medium";
   return "Hard";
@@ -370,9 +372,9 @@ function computeDomainMasteryClient(
   baseBars: number,
   domainAttempts: Array<{ is_correct: boolean; difficulty: string }>
 ): Omit<DomainMastery, "id" | "section" | "name" | "weight_pct" | "question_range" | "skills" | "archetypes" | "question_count" | "imported_count"> {
-  const base = Math.max(1, Math.min(7, baseBars));
-  const priorRatio = (base - 0.5) / 7.0;
-  const priorWeight = 6.0;
+  const base = Math.max(0, Math.min(7, baseBars));
+  const priorRatio = base === 0 ? 0.5 : (base - 0.5) / 7.0;
+  const priorWeight = base === 0 ? 2.0 : 6.0;
   const diffWeights: Record<string, number> = { Easy: 1.0, Medium: 1.5, Hard: 2.2 };
 
   let weightedSum = priorRatio * priorWeight;
@@ -410,7 +412,8 @@ export function simulateWhatIfScores(customBars: Record<string, number>): { rw_s
   let mNum = 0;
   let mDen = 0;
   for (const dom of SEED.domains) {
-    const bars = Math.max(1, Math.min(7, customBars[dom.id] ?? dom.baseline_bars));
+    const bars = Math.max(0, Math.min(7, customBars[dom.id] ?? dom.baseline_bars));
+    if (bars === 0) continue;
     const band = SCORE_BANDS[bars];
     const mid = Math.floor((band.min + band.max) / 2);
     if (dom.section === "reading_writing") {
@@ -421,10 +424,8 @@ export function simulateWhatIfScores(customBars: Record<string, number>): { rw_s
       mDen += dom.weight_pct;
     }
   }
-  const rwRaw = rwDen ? rwNum / rwDen : 560;
-  const mRaw = mDen ? mNum / mDen : 560;
-  const rw = roundTo10(rwRaw < 740 ? rwRaw * 0.96 : rwRaw);
-  const math = roundTo10(mRaw < 740 ? mRaw * 1.02 : mRaw);
+  const rw = rwDen ? roundTo10(rwNum / rwDen < 740 ? (rwNum / rwDen) * 0.96 : rwNum / rwDen) : 0;
+  const math = mDen ? roundTo10(mNum / mDen < 740 ? (mNum / mDen) * 1.02 : mNum / mDen) : 0;
   return { rw_score: rw, math_score: math, total_score: rw + math };
 }
 
@@ -510,6 +511,7 @@ export function computeDashboard(state = loadState()): DashboardData {
   let mNum = 0;
   let mDen = 0;
   for (const d of domains) {
+    if (d.bars <= 0) continue;
     if (d.section === "reading_writing") {
       rwNum += d.band_midpoint * d.weight_pct;
       rwDen += d.weight_pct;
@@ -518,11 +520,11 @@ export function computeDashboard(state = loadState()): DashboardData {
       mDen += d.weight_pct;
     }
   }
-  const rwRaw = rwDen ? rwNum / rwDen : 560;
-  const mRaw = mDen ? mNum / mDen : 560;
-  let rw_score = roundTo10(rwRaw < 740 ? rwRaw * 0.96 : rwRaw);
-  let math_score = roundTo10(mRaw < 740 ? mRaw * 1.02 : mRaw);
-  if (state.attempts.length === 0 && state.settings.baseline_score) {
+  const rwRaw = rwDen ? rwNum / rwDen : 0;
+  const mRaw = mDen ? mNum / mDen : 0;
+  let rw_score = rwDen ? roundTo10(rwRaw < 740 ? rwRaw * 0.96 : rwRaw) : 0;
+  let math_score = mDen ? roundTo10(mRaw < 740 ? mRaw * 1.02 : mRaw) : 0;
+  if (state.attempts.length === 0 && state.settings.baseline_score && rw_score > 0) {
     math_score = Math.max(200, Math.min(800, state.settings.baseline_score - rw_score));
   }
   const total_score = rw_score + math_score;

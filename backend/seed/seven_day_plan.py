@@ -1,4 +1,4 @@
-"""7-Day '1120 -> 1580-1600' Schedule ordered by highest point impact from Practice 4 scores."""
+"""7-Day schedule ordered by highest point impact from your practice-test scores."""
 
 from __future__ import annotations
 
@@ -6,17 +6,17 @@ SEVEN_DAY_PLAN: list[dict] = [
     {
         "day": 1,
         "title": "Setup, Algebra Basics & Core Desmos Methods",
-        "subtitle": "Fix foundational Algebra (2/7 -> 5/7) and learn the fastest Desmos time-savers",
+        "subtitle": "Fix foundational Algebra (raise your weakest bars) and learn the fastest Desmos time-savers",
         "target_hours": 3.5,
         "projected_score_end_of_day": 1220,
-        "roi_focus": "Algebra makes up 35% of the Math section and sits at 2/7 bars—fixing this gives the fastest point jump.",
+        "roi_focus": "Algebra makes up 35% of the Math section and is often the biggest gap—fixing this gives the fastest point jump.",
         "tasks": [
             {
                 "id": "d1_t1",
                 "title": "Import Official College Board Question Bank & Upload Gemini Skill",
                 "duration_min": 25,
                 "description": "Upload your exported College Board Domain PDFs (with Exclude Active Questions checked) and load sat-1600-coach.zip into Gemini Web Skills.",
-                "why_roi": "Gives you hundreds of official College Board questions without spoiling Bluebook tests and sets up Gemini Web with your exact Practice 4 profile.",
+                "why_roi": "Gives you hundreds of official College Board questions without spoiling Bluebook tests and sets up Gemini Web with your exact practice-test profile.",
                 "action_type": "gemini_review",
                 "action_label": "Open Gemini Setup",
                 "action_params": {"view": "gemini"},
@@ -36,7 +36,7 @@ SEVEN_DAY_PLAN: list[dict] = [
                 "title": "Algebra Drill (Easy & Medium, 18 Questions)",
                 "duration_min": 45,
                 "description": "Practice Linear equations in 1 & 2 variables, linear functions, systems, and inequalities, checking every problem in Desmos.",
-                "why_roi": "Lifts Algebra from 2/7 bars into the 4/7-5/7 range (~+90 Math points).",
+                "why_roi": "Lifting Algebra bars is usually the fastest Math point gain.",
                 "action_type": "drill",
                 "action_label": "Start Algebra Drill",
                 "action_params": {"domain_id": "algebra", "difficulties": ["Easy", "Medium"], "limit": 18, "mode": "practice"},
@@ -56,10 +56,10 @@ SEVEN_DAY_PLAN: list[dict] = [
     {
         "day": 2,
         "title": "Data Analysis, Percents & Grammar Mastery",
-        "subtitle": "Move Data Analysis from 2/7 -> 5/7 and lock in 100% Grammar accuracy",
+        "subtitle": "Move Data Analysis bars up and lock in 100% Grammar accuracy",
         "target_hours": 4.0,
         "projected_score_end_of_day": 1310,
-        "roi_focus": "Problem-Solving & Data Analysis is at 2/7 bars with short, rule-based questions (percents, table probability, Desmos stats, study validity).",
+        "roi_focus": "Problem-Solving & Data Analysis is a high-yield domain with short, rule-based questions (percents, table probability, Desmos stats, study validity).",
         "tasks": [
             {
                 "id": "d2_t1",
@@ -76,7 +76,7 @@ SEVEN_DAY_PLAN: list[dict] = [
                 "title": "Data Analysis Drill (Ratios, Percents, Probability, Statistics)",
                 "duration_min": 55,
                 "description": "Complete 14 Data Analysis questions focusing on conditional probability denominators, percent multipliers, and mean/median/SD with Desmos lists.",
-                "why_roi": "Data Analysis jumps from 2/7 to 5/7 once denominator and sampling-vs-experiment rules are solid.",
+                "why_roi": "Data Analysis bars rise once denominator and sampling-vs-experiment rules are solid.",
                 "action_type": "drill",
                 "action_label": "Start Data Drill",
                 "action_params": {"domain_id": "problem_solving_data", "difficulties": ["Easy", "Medium", "Hard"], "limit": 14, "mode": "practice"},
@@ -106,10 +106,10 @@ SEVEN_DAY_PLAN: list[dict] = [
     {
         "day": 3,
         "title": "Geometry, Trigonometry & Expression of Ideas",
-        "subtitle": "Lift Geometry/Trig from 2/7 -> 5/7 and Expression of Ideas from 5/7 -> 7/7",
+        "subtitle": "Lift Geometry/Trig bars up and Expression of Ideas from 5/7 -> 7/7",
         "target_hours": 4.0,
         "projected_score_end_of_day": 1400,
-        "roi_focus": "Geometry & Trig (2/7 bars) covers ~8 repeating topics: circles, sin(x)=cos(90-x), 30-60-90 triangles, and k^2/k^3 scaling.",
+        "roi_focus": "Geometry & Trig covers ~8 repeating topics: circles, sin(x)=cos(90-x), 30-60-90 triangles, and k^2/k^3 scaling.",
         "tasks": [
             {
                 "id": "d3_t1",
@@ -126,7 +126,7 @@ SEVEN_DAY_PLAN: list[dict] = [
                 "title": "Geometry & Trigonometry Drill (14 Questions)",
                 "duration_min": 55,
                 "description": "Drill Circles, Right Triangle Trig, Similar Triangles, Parallel Lines, and Volume Scaling.",
-                "why_roi": "Fixing the 2/7 Geometry gap clears the main obstacle blocking you from reaching Hard Math Module 2.",
+                "why_roi": "Fixing Geometry gaps clears the main obstacle blocking you from reaching Hard Math Module 2.",
                 "action_type": "drill",
                 "action_label": "Start Geometry Drill",
                 "action_params": {"domain_id": "geometry_trig", "limit": 14, "mode": "practice"},

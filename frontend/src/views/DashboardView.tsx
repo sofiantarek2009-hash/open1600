@@ -187,20 +187,28 @@ export function DashboardView({
               {dashboard.include_non_official && <span className="pill pill-non-official">Non-Official Hard Qs Included</span>}
             </div>
             <h1 className="page-title tabular">
-              Projected Score: {dashboard.scores.total_score}{" "}
+              {dashboard.scores.total_score > 0 ? `Projected Score: ${dashboard.scores.total_score}` : "No score yet"}{" "}
               <span style={{ fontSize: "0.96rem", fontWeight: 550, color: "var(--text-secondary)" }}>
                 / {dashboard.target_score} goal ({dashboard.timeframe_days}d plan)
               </span>
-              {deltaFromBaseline > 0 && (
+              {dashboard.baseline.score > 0 && deltaFromBaseline > 0 && (
                 <span className="pill pill-easy tabular" style={{ marginLeft: "8px", verticalAlign: "middle" }}>
                   +{deltaFromBaseline} pts
                 </span>
               )}
             </h1>
             <p className="page-subtitle tabular">
-              Reading &amp; Writing: <strong>{dashboard.scores.rw_score}</strong>/800 • Math:{" "}
-              <strong>{dashboard.scores.math_score}</strong>/800 • Baseline:{" "}
-              <strong>{dashboard.baseline.score}</strong> ({dashboard.baseline.correct}/{dashboard.baseline.total} correct)
+              {dashboard.scores.total_score > 0 ? (
+                <>
+                  Reading &amp; Writing: <strong>{dashboard.scores.rw_score || "--"}</strong>/800 • Math:{" "}
+                  <strong>{dashboard.scores.math_score || "--"}</strong>/800
+                  {dashboard.baseline.score > 0 && (
+                    <> • Baseline: <strong>{dashboard.baseline.score}</strong> ({dashboard.baseline.correct}/{dashboard.baseline.total} correct)</>
+                  )}
+                </>
+              ) : (
+                "Enter your practice test score and bars (Set Starting Point), or just start solving. Your estimate appears after you answer questions."
+              )}
             </p>
           </div>
 

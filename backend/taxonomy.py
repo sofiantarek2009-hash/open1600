@@ -26,8 +26,8 @@ DOMAINS: tuple[DomainDef, ...] = (
         name="Information and Ideas",
         weight_pct=26,
         question_range="12 - 14 questions",
-        baseline_bars=7,
-        baseline_difficulty="Hard",
+        baseline_bars=0,
+        baseline_difficulty="Not Started",
         skills=(
             "Central Ideas and Details",
             "Inferences",
@@ -42,8 +42,8 @@ DOMAINS: tuple[DomainDef, ...] = (
         name="Craft and Structure",
         weight_pct=28,
         question_range="13 - 15 questions",
-        baseline_bars=7,
-        baseline_difficulty="Hard",
+        baseline_bars=0,
+        baseline_difficulty="Not Started",
         skills=(
             "Words in Context",
             "Text Structure and Purpose",
@@ -57,8 +57,8 @@ DOMAINS: tuple[DomainDef, ...] = (
         name="Expression of Ideas",
         weight_pct=20,
         question_range="8 - 12 questions",
-        baseline_bars=5,
-        baseline_difficulty="Medium",
+        baseline_bars=0,
+        baseline_difficulty="Not Started",
         skills=(
             "Rhetorical Synthesis",
             "Transitions",
@@ -71,8 +71,8 @@ DOMAINS: tuple[DomainDef, ...] = (
         name="Standard English Conventions",
         weight_pct=26,
         question_range="11 - 15 questions",
-        baseline_bars=5,
-        baseline_difficulty="Medium",
+        baseline_bars=0,
+        baseline_difficulty="Not Started",
         skills=(
             "Boundaries",
             "Form, Structure, and Sense",
@@ -90,8 +90,8 @@ DOMAINS: tuple[DomainDef, ...] = (
         name="Algebra",
         weight_pct=35,
         question_range="13 - 15 questions",
-        baseline_bars=2,
-        baseline_difficulty="Easy",
+        baseline_bars=0,
+        baseline_difficulty="Not Started",
         skills=(
             "Linear equations in one variable",
             "Linear functions",
@@ -107,8 +107,8 @@ DOMAINS: tuple[DomainDef, ...] = (
         name="Advanced Math",
         weight_pct=35,
         question_range="13 - 15 questions",
-        baseline_bars=5,
-        baseline_difficulty="Medium",
+        baseline_bars=0,
+        baseline_difficulty="Not Started",
         skills=(
             "Equivalent expressions",
             "Nonlinear equations in one variable",
@@ -123,8 +123,8 @@ DOMAINS: tuple[DomainDef, ...] = (
         name="Problem-Solving and Data Analysis",
         weight_pct=15,
         question_range="5 - 7 questions",
-        baseline_bars=2,
-        baseline_difficulty="Easy",
+        baseline_bars=0,
+        baseline_difficulty="Not Started",
         skills=(
             "Ratios, rates, proportional relationships, and units",
             "Percentages",
@@ -148,8 +148,8 @@ DOMAINS: tuple[DomainDef, ...] = (
         name="Geometry and Trigonometry",
         weight_pct=15,
         question_range="5 - 7 questions",
-        baseline_bars=2,
-        baseline_difficulty="Easy",
+        baseline_bars=0,
+        baseline_difficulty="Not Started",
         skills=(
             "Area and volume",
             "Lines, angles, and triangles",
@@ -168,6 +168,7 @@ DOMAINS: tuple[DomainDef, ...] = (
 DOMAIN_MAP: dict[str, DomainDef] = {d.id: d for d in DOMAINS}
 
 SCORE_BANDS: dict[int, dict[str, str | int]] = {
+    0: {"bars": 0, "min_score": 0, "max_score": 0, "difficulty": "Not Started", "label": "Not set"},
     1: {"bars": 1, "min_score": 200, "max_score": 360, "difficulty": "Easy", "label": "200-360"},
     2: {"bars": 2, "min_score": 370, "max_score": 410, "difficulty": "Easy", "label": "370-410"},
     3: {"bars": 3, "min_score": 420, "max_score": 460, "difficulty": "Easy", "label": "420-460"},
@@ -245,7 +246,7 @@ def _alnum_space(text: str) -> str:
 
 
 def difficulty_for_bars(bars: int) -> str:
-    b = max(1, min(7, int(bars)))
+    b = max(0, min(7, int(bars)))
     return str(SCORE_BANDS[b]["difficulty"])
 
 

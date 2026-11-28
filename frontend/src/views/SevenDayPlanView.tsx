@@ -14,7 +14,7 @@ interface SevenDayPlanViewProps {
 }
 
 const TIMEFRAME_LABELS: Record<StudyTimeframe, { label: string; note: string }> = {
-  7: { label: "7 Days (Default · 1600 Sprint)", note: "High-intensity 7-block sequence: ~2.5–3.5 hrs/block targeting 1120 → 1590+." },
+  7: { label: "7 Days (Default · 1600 Sprint)", note: "High-intensity 7-block sequence: ~2.5–3.5 hrs/block targeting your starting score → 1590+." },
   14: { label: "14 Days (2-Week Build)", note: "Spread each Phase across 2 days (~1.5 hrs/day) + extra timed Module 2 reps." },
   21: { label: "21 Days (3-Week Steady)", note: "Spread each Phase across 3 days (~60 min/day) with deeper mistake reviews." },
   30: { label: "30 Days (Full Month Prep)", note: "Spread each Phase across ~4 days (~45 min/day) + weekly Bluebook practice benchmarks." },

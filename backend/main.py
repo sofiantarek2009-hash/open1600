@@ -303,7 +303,7 @@ def compute_dashboard_payload(conn: sqlite3.Connection) -> dict[str, Any]:
             }
         )
 
-    baseline_total = int(settings.get("baseline_score", "1120") or 1120)
+    baseline_total = int(settings.get("baseline_score", "0") or 0)
     scores = compute_projected_sat_scores(domain_masteries, baseline_total=baseline_total)
 
     # Archetype stats & pacing
@@ -423,7 +423,7 @@ def compute_dashboard_payload(conn: sqlite3.Connection) -> dict[str, Any]:
             "score": baseline_total,
             "correct": int(settings.get("baseline_correct", "70") or 70),
             "total": int(settings.get("baseline_total", "98") or 98),
-            "practice_test_name": settings.get("practice_test_name", "SAT Practice 4"),
+            "practice_test_name": settings.get("practice_test_name", "Fresh Start"),
         },
         "target_score": int(settings.get("target_score", "1590") or 1590),
         "test_date": settings.get("test_date", ""),
@@ -659,7 +659,7 @@ def update_diagnostic(req: DiagnosticUpdate) -> dict[str, Any]:
             for dom_id, bars in req.domains.items():
                 if dom_id not in DOMAIN_MAP:
                     raise HTTPException(status_code=400, detail=f"Unknown domain_id: {dom_id}")
-                b = max(1, min(7, int(bars)))
+                b = max(0, min(7, int(bars)))
                 conn.execute(
                     """
                     INSERT INTO diagnostic_profile (domain_id, baseline_bars, baseline_label, target_bars, updated_at)

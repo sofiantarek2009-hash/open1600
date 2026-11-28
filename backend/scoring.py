@@ -171,13 +171,13 @@ def compute_adaptive_sat_score(
 
 def compute_domain_mastery(baseline_bars: int, attempts: list[dict]) -> dict:
     """
-    Blend Practice 4 baseline bars with live difficulty-weighted attempt performance.
+    Blend your starting baseline bars (0 = not set) with live difficulty-weighted attempt performance.
     Prior weight = 6.0 so 1 lucky Easy answer cannot artificially spike bars to 7/7,
     while sustained Medium/Hard mastery moves bars cleanly toward 7/7.
     """
-    base = max(1, min(7, int(baseline_bars)))
-    prior_ratio = (base - 0.5) / 7.0  # e.g., 2/7 -> 0.214, 5/7 -> 0.643, 7/7 -> 0.928
-    prior_weight = 6.0
+    base = max(0, min(7, int(baseline_bars)))
+    prior_ratio = 0.5 if base == 0 else (base - 0.5) / 7.0
+    prior_weight = 2.0 if base == 0 else 6.0
 
     diff_weights = {"Easy": 1.0, "Medium": 1.5, "Hard": 2.2}
     weighted_sum = prior_ratio * prior_weight
@@ -216,7 +216,7 @@ def compute_domain_mastery(baseline_bars: int, attempts: list[dict]) -> dict:
     }
 
 
-def compute_projected_sat_scores(domain_masteries: dict[str, dict], baseline_total: int = 1120) -> dict:
+def compute_projected_sat_scores(domain_masteries: dict[str, dict], baseline_total: int = 0) -> dict:
     """Estimate live 200-800 RW, Math, and Total SAT scores from weighted domain bars."""
     rw_num = 0.0
     rw_den = 0.0
@@ -226,6 +226,8 @@ def compute_projected_sat_scores(domain_masteries: dict[str, dict], baseline_tot
     for dom_id, info in domain_masteries.items():
         dom = DOMAIN_MAP.get(dom_id)
         if not dom:
+            continue
+        if int(info.get("bars", 0)) <= 0:
             continue
         mid = float(info["band_midpoint"])
         w = float(dom.weight_pct)
@@ -237,18 +239,18 @@ def compute_projected_sat_scores(domain_masteries: dict[str, dict], baseline_tot
             math_den += w
 
     # Calibrate slightly if no attempts yet so baseline matches Practice 4 (1120) realistically
-    rw_raw = (rw_num / rw_den) if rw_den else 560
-    math_raw = (math_num / math_den) if math_den else 560
+    rw_raw = (rw_num / rw_den) if rw_den else 0
+    math_raw = (math_num / math_den) if math_den else 0
 
     # Baseline calibration: Practice 4 has bars (7,7,5,5) RW (~640) and (2,5,2,2) Math (~480) -> 1120!
-    rw_score = _round_to_10(rw_raw * 0.96) if rw_raw < 740 else _round_to_10(rw_raw)
-    math_score = _round_to_10(math_raw * 1.02) if math_raw < 740 else _round_to_10(math_raw)
+    rw_score = (_round_to_10(rw_raw * 0.96) if rw_raw < 740 else _round_to_10(rw_raw)) if rw_den else 0
+    math_score = (_round_to_10(math_raw * 1.02) if math_raw < 740 else _round_to_10(math_raw)) if math_den else 0
     total = rw_score + math_score
 
     # Ensure if zero attempts exist, exact baseline total aligns closely
     total_attempts = sum(int(m.get("attempts_count", 0)) for m in domain_masteries.values())
-    if total_attempts == 0 and baseline_total:
-        # Practice 4 screenshot bars yield ~640 RW + 480 Math = 1120
+    if total_attempts == 0 and baseline_total and rw_score > 0:
+        # align total with the entered baseline
         rw_score = _round_to_10(rw_raw * 0.96)
         math_score = max(200, min(800, baseline_total - rw_score))
         total = rw_score + math_score

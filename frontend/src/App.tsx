@@ -201,7 +201,7 @@ export function App() {
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
             <span className="pill pill-blue tabular">
-              {dashboard.scores.total_score} / {dashboard.target_score}
+              {dashboard.scores.total_score || "--"} / {dashboard.target_score}
             </span>
             <button type="button" className="btn btn-icon" aria-label="Quick Search" onClick={() => setPaletteOpen(true)}>
               <Command size={16} />
@@ -311,7 +311,7 @@ export function App() {
             <div className="score-pill" title="Projected SAT score vs Target">
               <span style={{ color: "var(--text-secondary)", fontSize: "0.78rem" }}>Projected</span>
               <span>
-                <strong style={{ color: "var(--brand-primary)" }}>{dashboard.scores.total_score}</strong>
+                <strong style={{ color: "var(--brand-primary)" }}>{dashboard.scores.total_score || "--"}</strong>
                 <span style={{ color: "var(--text-muted)" }}> / {dashboard.target_score}</span>
               </span>
             </div>

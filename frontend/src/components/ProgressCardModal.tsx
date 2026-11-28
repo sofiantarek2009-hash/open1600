@@ -67,7 +67,7 @@ export function ProgressCardModal({ open, onClose, dashboard, onNotify }: Progre
             OPEN1600 · DIGITAL SAT SCORE REPORT
           </text>
           <text x="64" y="160" fill="#ffffff" fontSize="72" fontWeight="800" fontFamily="system-ui, sans-serif">
-            {dashboard.scores.total_score}
+            {dashboard.scores.total_score || "--"}
           </text>
           <text x="275" y="156" fill="#34d399" fontSize="24" fontWeight="700" fontFamily="system-ui, sans-serif">
             {delta >= 0 ? `+${delta} pts` : `${delta} pts`} vs baseline ({dashboard.baseline.score})

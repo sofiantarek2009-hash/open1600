@@ -377,14 +377,14 @@ def init_db(db_path: Path | None = None, seed: bool = True) -> None:
         default_test_date = (datetime.now(timezone.utc) + timedelta(days=7)).date().isoformat()
         defaults = {
             "test_date": default_test_date,
-            "baseline_score": "1120",
-            "baseline_correct": "70",
-            "baseline_total": "98",
-            "target_score": "1590",
+            "baseline_score": "0",
+            "baseline_correct": "0",
+            "baseline_total": "0",
+            "target_score": "1600",
             "exclude_bluebook": "true",
             "include_non_official": "false",
             "last_skill_export_at": "",
-            "practice_test_name": "SAT Practice 4",
+            "practice_test_name": "Fresh Start",
         }
         for k, v in defaults.items():
             conn.execute(

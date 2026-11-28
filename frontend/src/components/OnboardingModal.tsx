@@ -28,14 +28,14 @@ export function OnboardingModal({ open, dashboard, onComplete, onClose, onNotify
     try {
       const updated = await api.updateDiagnostic({
         onboarded: true,
-        baseline_score: useDemo ? 1120 : baselineScore,
-        target_score: useDemo ? 1590 : targetScore,
+        baseline_score: useDemo ? 0 : baselineScore,
+        target_score: useDemo ? 1600 : targetScore,
         timeframe_days: useDemo ? 7 : timeframe,
-        practice_test_name: useDemo ? "Sample Practice 4 Baseline" : "My Diagnostic",
-        domains: useDemo ? undefined : bars,
+        practice_test_name: useDemo ? "Fresh Start" : "My Diagnostic",
+        domains: useDemo ? Object.fromEntries(dashboard.domains.map((d) => [d.id, 0])) : bars,
       });
       onComplete(updated);
-      onNotify(useDemo ? "Loaded Sample 1120 -> 1590 profile." : "Saved your personal SAT diagnostic profile.");
+      onNotify(useDemo ? "Reset to a fresh start." : "Saved your personal SAT diagnostic profile.");
     } catch (err) {
       onNotify(err instanceof Error ? err.message : "Failed to save diagnostic profile");
     } finally {
@@ -46,12 +46,12 @@ export function OnboardingModal({ open, dashboard, onComplete, onClose, onNotify
   return (
     <ModalDialog
       open={open}
-      onClose={() => (onClose ? onClose() : void saveAndEnter(true))}
+      onClose={() => (onClose ? onClose() : undefined)}
       title="Set or Customize Your SAT Starting Point"
       width="min(94vw, 720px)"
     >
       <p style={{ margin: 0, fontSize: "0.88rem", color: "var(--text-secondary)" }}>
-        Open1600 adapts every drill, study schedule, and speed target around your actual score bars. Enter your latest Bluebook practice score below, or try it immediately with the sample 1120 baseline.
+        Open1600 adapts every drill, study schedule, and speed target around your actual score bars. Enter your latest Bluebook practice score below, or leave everything at 0 to start from scratch. Nothing is pre-filled.
       </p>
 
       <div className="grid-3">
@@ -59,7 +59,7 @@ export function OnboardingModal({ open, dashboard, onComplete, onClose, onNotify
           Current / Baseline Score
           <input
             type="number"
-            min={400}
+            min={0}
             max={1600}
             step={10}
             className="input"
@@ -96,7 +96,7 @@ export function OnboardingModal({ open, dashboard, onComplete, onClose, onNotify
 
       <div>
         <div style={{ fontSize: "0.82rem", fontWeight: 650, marginBottom: "8px", display: "flex", alignItems: "center", gap: "6px" }}>
-          <SlidersHorizontal size={14} /> Optional: Match Your 8-Domain Score Bars (1–7)
+          <SlidersHorizontal size={14} /> Optional: Match Your 8-Domain Score Bars (0–7)
         </div>
         <div className="grid-2">
           {dashboard.domains.map((d) => (
@@ -111,9 +111,9 @@ export function OnboardingModal({ open, dashboard, onComplete, onClose, onNotify
                 value={bars[d.id] ?? d.baseline_bars}
                 onChange={(e) => setBars((p) => ({ ...p, [d.id]: Number(e.target.value) }))}
               >
-                {[1, 2, 3, 4, 5, 6, 7].map((v) => (
+                {[0, 1, 2, 3, 4, 5, 6, 7].map((v) => (
                   <option key={v} value={v}>
-                    {v}/7
+                    {v === 0 ? "0/7 (not set)" : `${v}/7`}
                   </option>
                 ))}
               </select>
@@ -124,7 +124,7 @@ export function OnboardingModal({ open, dashboard, onComplete, onClose, onNotify
 
       <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: "10px", paddingTop: "8px", borderTop: "1px solid var(--border-subtle)" }}>
         <button type="button" className="btn" disabled={saving} onClick={() => void saveAndEnter(true)}>
-          Load Sample 1120 Profile
+          Reset to Fresh Start
         </button>
         <button type="button" className="btn btn-primary" disabled={saving} onClick={() => void saveAndEnter(false)}>
           <Rocket size={14} /> Save My Scores &amp; Start

@@ -23,7 +23,8 @@ def test_full_api_e2e_workflow(tmp_path, monkeypatch):
         assert h["question_count"] == 500
 
         dash = client.get("/api/dashboard").json()
-        assert dash["scores"]["total_score"] == 1120
+        assert dash["scores"]["total_score"] == 0  # fresh start, nothing pre-filled
+        assert all(d["bars"] == 0 for d in dash["domains"])
         assert dash["include_non_official"] is False
         assert dash["bank_summary"]["total_active_questions"] == 500
         assert dash["bank_summary"]["community_hard_questions"] == 32

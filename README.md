@@ -24,7 +24,7 @@ Open **https://open1600.vercel.app** and start solving immediately across **500 
 
 Most SAT prep sites charge monthly fees, lock explanations behind paywalls, hide timing bottlenecks when accuracy reaches 90%+, or treat every math miss as generic "Algebra." Open1600 fixes all of those:
 
-- **Adaptive Digital SAT Simulation:** Simulates official Module 1 → Hard/Standard Module 2 adaptive routing (`1120` → `1600` equating) plus targeted **Module 1 Cutoff**, **Module 2 Hard**, **Module 2 Standard**, and **Rapid Drill** modes.
+- **Adaptive Digital SAT Simulation:** Simulates official Module 1 → Hard/Standard Module 2 adaptive routing (score equating) plus targeted **Module 1 Cutoff**, **Module 2 Hard**, **Module 2 Standard**, and **Rapid Drill** modes.
 - **8-Domain 7-Bar Tracker & 46 Specific Archetypes:** Maps every item to the official College Board 8 domains (`R&W`: Information & Ideas, Craft & Structure, Expression of Ideas, Standard English Conventions; `Math`: Algebra, Advanced Math, Problem-Solving & Data Analysis, Geometry & Trigonometry) and drills down into **46 recurring archetypes** (`A1–A8`, `M1–M9`, `S1–S7`, `G1–G8`, `E1–E5`, `X1–X2`, `I1–I4`, `C1–C3`).
 - **Simple & Deep Timing Analytics + Missing-to-1600 Engine:**
   - Tracks speed vs. official budgets (`71s/Q` R&W, `95s/Q` Math) so a `1550` scorer who spends `150s` on `M8` Systems or `G4` Circles gets concrete speed prescriptions instead of generic praise.
@@ -52,6 +52,39 @@ Open1600 treats user API keys as untrusted to store anywhere in plaintext or ser
 - **Hash-Based Content Security Policy (`vercel.json`):** No `'unsafe-inline'` scripts (`script-src 'self' 'sha256-...'`), strict `object-src 'none'`, `frame-ancestors 'none'`, `X-Frame-Options: DENY`, and scoped `connect-src` / `frame-src`.
 
 ---
+
+## Start From Zero
+
+A fresh install or first visit shows **no projected score** and no pre-filled data. Everything (score, bars, progress) is stored only in your browser. To personalize it, open **Set Starting Point** and enter your practice-test score and the 0–7 bars for each of the 8 domains, or just start solving.
+
+## Tech Stack
+
+| Layer | Tools |
+| --- | --- |
+| Web app | React 18, TypeScript, Vite, KaTeX, pdfjs-dist (in-browser PDF import) |
+| Local mode | Python 3.12, FastAPI, SQLite, PyMuPDF, pytest |
+| Hosting | Vercel (static site + one stateless serverless BYOK proxy) |
+| Browser add-on | Chrome Manifest V3 extension (Gemini Web companion dock) |
+| Study logic | Bayesian 8-domain bar mastery, SM-2 spaced repetition, adaptive module routing |
+
+```mermaid
+flowchart LR
+  A[Browser UI] --> B[Local engine + IndexedDB/localStorage]
+  A -->|optional BYOK| C[Vercel AI proxy]
+  D[Chrome extension] <--> A
+  D --> E[Gemini Web]
+  F[FastAPI + SQLite + PyMuPDF] -.local mode.-> A
+```
+
+## Question Counts (Honest Version)
+
+- **500** original questions ship with the app (all active by default), plus **32** optional non-official hard questions (off by default).
+- The official College Board Educator Question Bank is much larger (roughly 2,650–3,500+ questions). It is copyrighted, so it is not bundled: export the PDFs yourself and import them in the app (in-browser or `./start.sh` mode).
+- After that, an AI key (BYOK) can generate unlimited similar variants.
+
+## Gemini Web Hookup
+
+Export the skill ZIP from the app and upload it to Gemini, ChatGPT, or Claude: tutoring, grading, Desmos methods and study guides all run inside the chat. The Chrome extension adds a timer, a Desmos button, prompt shortcuts and sync with the app. Gemini Web cannot run the app's UI itself, so the app (dashboard, saved progress) and the chat stay linked through the extension and exported files.
 
 ## Quick Start
 
