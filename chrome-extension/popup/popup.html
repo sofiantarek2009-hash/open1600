@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Open1600 Gemini Bridge</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <main class="popup">
+      <header class="header">
+        <span class="badge">1600</span>
+        <div>
+          <h1>Open1600</h1>
+          <p id="status-line">Checking local server...</p>
+        </div>
+      </header>
+
+      <section id="score-card" class="card hidden">
+        <div class="score-row">
+          <div>
+            <span class="label">Projected</span>
+            <strong id="projected-score">1120</strong>
+          </div>
+          <div>
+            <span class="label">Due Review</span>
+            <strong id="due-count">0</strong>
+          </div>
+          <div>
+            <span class="label">Day</span>
+            <strong id="sprint-day">1/7</strong>
+          </div>
+        </div>
+      </section>
+
+      <div class="actions">
+        <button id="open-studio" type="button" class="btn primary">Open Open1600 App</button>
+        <button id="launch-coach" type="button" class="btn secondary">Launch Master Coach in Gemini</button>
+        <button id="open-gemini" type="button" class="btn ghost">Open Gemini Web</button>
+      </div>
+
+      <p id="feedback" class="feedback"></p>
+    </main>
+    <script src="popup.js"></script>
+  </body>
+</html>

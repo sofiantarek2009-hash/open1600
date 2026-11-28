@@ -1,0 +1,112 @@
+import { Copy, ExternalLink, Minimize2, X } from "lucide-react";
+import { useState } from "react";
+
+interface DesmosDrawerProps {
+  open: boolean;
+  onClose: () => void;
+  expressions?: string[];
+}
+
+const DEFAULT_SHORTCUTS = [
+  "y_1 ~ m x_1 + b",
+  "x_1 = [1.3, 2.7, 4.1]",
+  "mean([a, b, c])",
+];
+
+export function DesmosDrawer({ open, onClose, expressions }: DesmosDrawerProps) {
+  const [expanded, setExpanded] = useState(false);
+  const [copiedIdx, setCopiedIdx] = useState<number | null>(null);
+
+  if (!open) return null;
+
+  const chips = expressions && expressions.length > 0 ? expressions : DEFAULT_SHORTCUTS;
+
+  const copyExpr = async (expr: string, idx: number) => {
+    try {
+      await navigator.clipboard.writeText(expr);
+      setCopiedIdx(idx);
+      setTimeout(() => setCopiedIdx(null), 1400);
+    } catch {
+      // ignore
+    }
+  };
+
+  return (
+    <aside
+      className="desmos-floating"
+      aria-label="Desmos Graphing Calculator"
+      style={expanded ? { width: "min(96vw, 760px)", height: "min(86vh, 700px)" } : undefined}
+    >
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          padding: "8px 12px",
+          borderBottom: "1px solid var(--border-subtle)",
+          background: "var(--bg-subtle)",
+          gap: "8px",
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+          <strong style={{ fontSize: "0.88rem" }}>Desmos Calculator</strong>
+          <span className="pill pill-blue">Reminder: Switch Wrench to Degrees for Trig!</span>
+        </div>
+        <div style={{ display: "flex", alignItems: "center", gap: "4px" }}>
+          <a
+            href="https://www.desmos.com/testing/cb-digital-sat/graphing"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="btn btn-sm"
+            title="Open official College Board test-mode Desmos in new tab"
+          >
+            SAT Mode <ExternalLink size={13} />
+          </a>
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => setExpanded((v) => !v)}
+            title="Toggle calculator size"
+          >
+            <Minimize2 size={13} />
+          </button>
+          <button type="button" className="btn btn-sm" onClick={onClose} aria-label="Close Desmos Calculator">
+            <X size={14} />
+          </button>
+        </div>
+      </div>
+
+      <div
+        style={{
+          display: "flex",
+          gap: "6px",
+          padding: "6px 10px",
+          overflowX: "auto",
+          borderBottom: "1px solid var(--border-subtle)",
+          background: "var(--bg-surface)",
+        }}
+      >
+        <span style={{ fontSize: "0.75rem", color: "var(--text-secondary)", alignSelf: "center", whiteSpace: "nowrap" }}>
+          Copy expr:
+        </span>
+        {chips.map((expr, i) => (
+          <button
+            key={`${expr}-${i}`}
+            type="button"
+            className="btn btn-sm"
+            style={{ fontFamily: "monospace", fontSize: "0.76rem", whiteSpace: "nowrap" }}
+            onClick={() => void copyExpr(expr, i)}
+          >
+            <Copy size={12} /> {copiedIdx === i ? "Copied!" : expr}
+          </button>
+        ))}
+      </div>
+
+      <iframe
+        title="Desmos Graphing Calculator"
+        src="https://www.desmos.com/calculator"
+        className="desmos-iframe"
+      />
+    </aside>
+  );
+}

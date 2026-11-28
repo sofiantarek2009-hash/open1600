@@ -1,0 +1,391 @@
+import { Activity, AlertTriangle, ArrowUpDown, Clock, Flame, Play, Target, Zap } from "lucide-react";
+import { useState } from "react";
+import type { AppView, DashboardData, DeepAnalyticsData, QuadrantArchetypePoint } from "../types";
+
+interface AnalyticsViewProps {
+  dashboard: DashboardData;
+  analytics: DeepAnalyticsData;
+  onStartDrill: (opts: Record<string, unknown>) => void;
+  onNavigate: (view: AppView) => void;
+}
+
+type SortKey = "code" | "accuracy" | "speed" | "attempts";
+
+const QUADRANT_LABELS: Record<QuadrantArchetypePoint["quadrant"], { label: string; cls: string }> = {
+  mastered: { label: "Fast & Accurate", cls: "pill-easy" },
+  accurate_slow: { label: "Accurate · Too Slow", cls: "pill-medium" },
+  fast_careless: { label: "Fast · Careless", cls: "pill-medium" },
+  content_gap: { label: "Needs Review", cls: "pill-hard" },
+  untested: { label: "Not Tested Yet", cls: "pill" },
+};
+
+export function AnalyticsView({ dashboard, analytics, onStartDrill, onNavigate }: AnalyticsViewProps) {
+  const [tier, setTier] = useState<"simple" | "deep">("deep");
+  const [sortBy, setSortBy] = useState<SortKey>("speed");
+  const [sortAsc, setSortAsc] = useState(false);
+
+  const toggleSort = (k: SortKey) => {
+    if (sortBy === k) setSortAsc((v) => !v);
+    else {
+      setSortBy(k);
+      setSortAsc(k === "code");
+    }
+  };
+
+  const testedPoints = analytics.quadrant_points.filter((p) => p.attempts_count > 0);
+  const sortedRows = [...analytics.quadrant_points].sort((a, b) => {
+    const dir = sortAsc ? 1 : -1;
+    if (sortBy === "code") return a.code.localeCompare(b.code) * dir;
+    if (sortBy === "attempts") return (a.attempts_count - b.attempts_count) * dir;
+    if (sortBy === "accuracy") return ((a.accuracy_pct ?? -1) - (b.accuracy_pct ?? -1)) * dir;
+    return ((a.avg_time_sec ?? -1) - (b.avg_time_sec ?? -1)) * dir;
+  });
+
+  // Trajectory SVG path
+  const traj = analytics.score_trajectory;
+  const maxScore = 1600;
+  const minScore = 400;
+  const svgW = 540;
+  const svgH = 170;
+  const ptCoords = traj.map((p, i) => {
+    const x = traj.length === 1 ? svgW / 2 : 36 + (i / (traj.length - 1)) * (svgW - 72);
+    const y = svgH - 28 - ((p.total - minScore) / (maxScore - minScore)) * (svgH - 48);
+    return { x, y, ...p };
+  });
+  const polylinePts = ptCoords.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
+
+  const launchPrescription = (p: DeepAnalyticsData["prescriptions"][number]) => {
+    if (p.action_type === "mistakes") onNavigate("mistakes");
+    else if (p.action_type === "guide") onNavigate("guides");
+    else if (p.action_params) onStartDrill(p.action_params);
+  };
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: "18px" }}>
+      <header className="card page-header" style={{ alignItems: "center" }}>
+        <div>
+          <h1 className="page-title">Performance Analytics</h1>
+          <p className="page-subtitle">
+            Pinpoints not just what you missed, but where accurate questions take too long and exactly what keeps your score below 1600.
+          </p>
+        </div>
+        <div style={{ display: "flex", gap: "6px" }}>
+          <button type="button" className={`btn btn-sm ${tier === "simple" ? "btn-primary" : ""}`} onClick={() => setTier("simple")}>
+            Simple View
+          </button>
+          <button type="button" className={`btn btn-sm ${tier === "deep" ? "btn-primary" : ""}`} onClick={() => setTier("deep")}>
+            Deep Analytics
+          </button>
+        </div>
+      </header>
+
+      {/* Gap-to-1600 Top Summary Strip */}
+      <section className="grid-4">
+        <div className="overview-tile">
+          <strong>{analytics.gap_to_1600.points_remaining}</strong>
+          <span>Points Remaining to 1600</span>
+        </div>
+        <div className="overview-tile">
+          <strong style={{ color: "var(--warning)" }}>{analytics.gap_to_1600.slow_but_accurate_count}</strong>
+          <span>Accurate-but-Slow Archetypes</span>
+        </div>
+        <div className="overview-tile">
+          <strong style={{ color: "var(--danger)" }}>{analytics.confidence_stats.sure.overconfident_traps}</strong>
+          <span>Overconfident Trap Misses</span>
+        </div>
+        <div className="overview-tile">
+          <strong style={{ color: "var(--success)" }}>{analytics.confidence_stats.guess.lucky_guesses}</strong>
+          <span>Lucky Guesses Flagged</span>
+        </div>
+      </section>
+
+      {/* Automated "What You're Missing to 1600" Prescriptions */}
+      <section className="card" style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px" }}>
+          <h2 style={{ margin: 0, fontSize: "1.06rem", display: "flex", alignItems: "center", gap: "6px" }}>
+            <Target size={16} color="var(--brand-primary)" /> Missing to 1600 · Recommended Next Actions
+          </h2>
+          <span className="pill tabular">
+            R&amp;W Gap: {analytics.gap_to_1600.rw_gap} pts · Math Gap: {analytics.gap_to_1600.math_gap} pts
+          </span>
+        </div>
+
+        <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+          {analytics.prescriptions.map((rx) => (
+            <div
+              key={rx.id}
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                flexWrap: "wrap",
+                gap: "12px",
+                padding: "11px 14px",
+                background: "var(--bg-subtle)",
+                borderRadius: "var(--radius-sm)",
+                border: "1px solid var(--border-subtle)",
+              }}
+            >
+              <div style={{ flex: "1 1 320px" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                  <span className={`pill ${rx.priority === "high" ? "pill-hard" : rx.priority === "medium" ? "pill-medium" : "pill-blue"}`}>
+                    {rx.priority.toUpperCase()}
+                  </span>
+                  <strong style={{ fontSize: "0.91rem" }}>{rx.title}</strong>
+                  <span className="pill pill-easy tabular">{rx.estimated_gain}</span>
+                </div>
+                <p style={{ margin: "4px 0 0", fontSize: "0.82rem", color: "var(--text-secondary)" }}>{rx.reason}</p>
+              </div>
+              <button type="button" className="btn btn-sm btn-primary" onClick={() => launchPrescription(rx)}>
+                <Play size={12} /> {rx.action_label}
+              </button>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* Score Trajectory & Section Pacing */}
+      <section className="grid-2">
+        <div className="card">
+          <h2 style={{ margin: "0 0 10px", fontSize: "1.02rem", display: "flex", alignItems: "center", gap: "6px" }}>
+            <Activity size={16} /> Score Progression Trajectory
+          </h2>
+          <svg viewBox={`0 0 ${svgW} ${svgH}`} width="100%" role="img" aria-label="SAT score progression chart">
+            {[600, 1000, 1400, 1600].map((tick) => {
+              const ty = svgH - 28 - ((tick - minScore) / (maxScore - minScore)) * (svgH - 48);
+              return (
+                <g key={tick}>
+                  <line x1={30} x2={svgW - 16} y1={ty} y2={ty} stroke="var(--border-subtle)" strokeDasharray="3 3" />
+                  <text x={2} y={ty + 4} fill="var(--text-muted)" fontSize="10" fontFamily="monospace">
+                    {tick}
+                  </text>
+                </g>
+              );
+            })}
+            {ptCoords.length > 1 && (
+              <polyline fill="none" stroke="var(--brand-primary)" strokeWidth="2.5" points={polylinePts} />
+            )}
+            {ptCoords.map((pt, i) => (
+              <g key={i}>
+                <circle cx={pt.x} cy={pt.y} r="4.5" fill="var(--brand-solid)" />
+                <text x={pt.x} y={pt.y - 8} textAnchor="middle" fill="var(--text-primary)" fontSize="10" fontWeight="700">
+                  {pt.total}
+                </text>
+                <text x={pt.x} y={svgH - 6} textAnchor="middle" fill="var(--text-muted)" fontSize="9">
+                  {pt.label.slice(0, 11)}
+                </text>
+              </g>
+            ))}
+          </svg>
+        </div>
+
+        <div className="card" style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+          <h2 style={{ margin: 0, fontSize: "1.02rem", display: "flex", alignItems: "center", gap: "6px" }}>
+            <Zap size={16} /> Confidence &amp; Solve-Method Analytics
+          </h2>
+          <div className="grid-3">
+            <div className="overview-tile">
+              <strong>
+                {analytics.confidence_stats.sure.total
+                  ? `${Math.round((analytics.confidence_stats.sure.correct / analytics.confidence_stats.sure.total) * 100)}%`
+                  : "—"}
+              </strong>
+              <span>&ldquo;Sure&rdquo; Accuracy ({analytics.confidence_stats.sure.total})</span>
+            </div>
+            <div className="overview-tile">
+              <strong>
+                {analytics.confidence_stats.fifty.total
+                  ? `${Math.round((analytics.confidence_stats.fifty.correct / analytics.confidence_stats.fifty.total) * 100)}%`
+                  : "—"}
+              </strong>
+              <span>&ldquo;50/50&rdquo; Accuracy ({analytics.confidence_stats.fifty.total})</span>
+            </div>
+            <div className="overview-tile">
+              <strong>
+                {analytics.confidence_stats.guess.total
+                  ? `${Math.round((analytics.confidence_stats.guess.correct / analytics.confidence_stats.guess.total) * 100)}%`
+                  : "—"}
+              </strong>
+              <span>&ldquo;Guess&rdquo; Accuracy ({analytics.confidence_stats.guess.total})</span>
+            </div>
+          </div>
+
+          <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: "8px", padding: "10px 12px", background: "var(--bg-subtle)", borderRadius: "var(--radius-sm)", fontSize: "0.82rem" }}>
+            <div>
+              <strong>Desmos Solve Avg:</strong>{" "}
+              <span className="tabular">
+                {analytics.solve_method_stats.desmos.avg_sec !== null
+                  ? `${analytics.solve_method_stats.desmos.avg_sec}s (${analytics.solve_method_stats.desmos.accuracy_pct}% acc)`
+                  : "Tag solves in runner"}
+              </span>
+            </div>
+            <div>
+              <strong>Hand Algebra Avg:</strong>{" "}
+              <span className="tabular">
+                {analytics.solve_method_stats.algebra.avg_sec !== null
+                  ? `${analytics.solve_method_stats.algebra.avg_sec}s (${analytics.solve_method_stats.algebra.accuracy_pct}% acc)`
+                  : "Tag solves in runner"}
+              </span>
+            </div>
+          </div>
+          <div style={{ fontSize: "0.78rem", color: "var(--text-secondary)" }}>
+            <Flame size={13} style={{ verticalAlign: "middle" }} /> Current Streak:{" "}
+            <strong className="tabular">{dashboard.streak_days} day(s)</strong> ·{" "}
+            <Clock size={13} style={{ verticalAlign: "middle" }} /> R&amp;W Avg:{" "}
+            <strong className="tabular">{dashboard.pacing_summary.rw_avg_sec ?? "—"}s</strong> / 71s · Math Avg:{" "}
+            <strong className="tabular">{dashboard.pacing_summary.math_avg_sec ?? "—"}s</strong> / 95s
+          </div>
+        </div>
+      </section>
+
+      {tier === "deep" && (
+        <>
+          {/* Accuracy x Speed Quadrant Matrix */}
+          <section className="card">
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px", marginBottom: "10px" }}>
+              <div>
+                <h2 style={{ margin: 0, fontSize: "1.05rem" }}>Accuracy vs. Speed Quadrant (All Tested Archetypes)</h2>
+                <p style={{ margin: "2px 0 0", fontSize: "0.81rem", color: "var(--text-secondary)" }}>
+                  Top-left = Mastered (Fast &amp; Accurate). Top-right = Accurate but Too Slow (needs timed speed drills). Bottom = Content gaps.
+                </p>
+              </div>
+              <span className="pill tabular">{testedPoints.length} / 46 archetypes tested</span>
+            </div>
+
+            {testedPoints.length === 0 ? (
+              <div style={{ padding: "24px", textAlign: "center", background: "var(--bg-subtle)", borderRadius: "var(--radius-sm)" }}>
+                <p style={{ margin: 0, fontSize: "0.86rem", color: "var(--text-secondary)" }}>
+                  Complete any drill in <strong>Practice &amp; Drills</strong> to populate your 46-archetype Speed vs. Accuracy quadrant plot.
+                </p>
+              </div>
+            ) : (
+              <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
+                {testedPoints.map((pt) => {
+                  const meta = QUADRANT_LABELS[pt.quadrant];
+                  return (
+                    <button
+                      key={pt.code}
+                      type="button"
+                      className="archetype-chip"
+                      onClick={() =>
+                        onStartDrill({
+                          mode: pt.quadrant === "accurate_slow" ? "exam" : "rapid_drill",
+                          archetype_codes: [pt.code],
+                          time_pressure: pt.quadrant === "accurate_slow" ? 0.75 : 1.0,
+                          limit: 8,
+                          title: `${pt.code}: ${pt.name}`,
+                        })
+                      }
+                    >
+                      <strong>{pt.code}</strong>
+                      <span>{pt.name}</span>
+                      <span className={`pill ${meta.cls} tabular`}>
+                        {pt.accuracy_pct}% · {pt.avg_time_sec ?? "—"}s
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+
+          {/* Container-Query Responsive Archetype Table */}
+          <section className="card" style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px" }}>
+              <h2 id="arch-table-title" style={{ margin: 0, fontSize: "1.05rem" }}>
+                All 46 SAT Question Archetypes — Speed &amp; Accuracy Breakdown
+              </h2>
+              <span style={{ fontSize: "0.78rem", color: "var(--text-secondary)" }}>Click any column header to sort</span>
+            </div>
+
+            <div className="table-wrapper" tabIndex={0} role="region" aria-labelledby="arch-table-title">
+              <table
+                className="data-table"
+                style={
+                  {
+                    "--col-2": '"Archetype"',
+                    "--col-3": '"Accuracy"',
+                    "--col-4": '"Avg Speed"',
+                    "--col-5": '"Status & Action"',
+                  } as Record<string, string>
+                }
+              >
+                <thead>
+                  <tr>
+                    <th onClick={() => toggleSort("code")}>
+                      Code <ArrowUpDown size={11} />
+                    </th>
+                    <th>Archetype</th>
+                    <th onClick={() => toggleSort("accuracy")}>
+                      Accuracy <ArrowUpDown size={11} />
+                    </th>
+                    <th onClick={() => toggleSort("speed")}>
+                      Avg Time / Budget <ArrowUpDown size={11} />
+                    </th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {sortedRows.map((row) => {
+                    const meta = QUADRANT_LABELS[row.quadrant];
+                    return (
+                      <tr key={row.code}>
+                        <th>{row.code}</th>
+                        <td>
+                          <div style={{ fontWeight: 600 }}>{row.name}</div>
+                          <div style={{ fontSize: "0.74rem", color: "var(--text-muted)" }}>{row.domain_name}</div>
+                        </td>
+                        <td className="tabular">
+                          {row.accuracy_pct !== null ? `${row.accuracy_pct}% (${row.correct_count}/${row.attempts_count})` : "—"}
+                        </td>
+                        <td className="tabular">
+                          {row.avg_time_sec !== null ? `${row.avg_time_sec}s / ${row.target_sec}s` : `— / ${row.target_sec}s`}
+                        </td>
+                        <td>
+                          <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                            <span className={`pill ${meta.cls}`}>{meta.label}</span>
+                            <button
+                              type="button"
+                              className="btn btn-sm"
+                              onClick={() =>
+                                onStartDrill({
+                                  mode: row.quadrant === "accurate_slow" ? "exam" : "rapid_drill",
+                                  archetype_codes: [row.code],
+                                  time_pressure: row.quadrant === "accurate_slow" ? 0.75 : 1.0,
+                                  limit: 8,
+                                  title: `${row.code}: ${row.name}`,
+                                })
+                              }
+                            >
+                              {row.quadrant === "accurate_slow" ? "0.75× Speed Drill" : "Drill"}
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          {/* Mistake Root Causes */}
+          {Object.keys(analytics.mistake_causes).length > 0 && (
+            <section className="card">
+              <h2 style={{ margin: "0 0 10px", fontSize: "1.02rem", display: "flex", alignItems: "center", gap: "6px" }}>
+                <AlertTriangle size={16} color="var(--warning)" /> Root Causes of Missed Questions
+              </h2>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
+                {Object.entries(analytics.mistake_causes).map(([cause, count]) => (
+                  <span key={cause} className="pill pill-medium tabular">
+                    {cause.replace(/_/g, " ")}: {count}
+                  </span>
+                ))}
+              </div>
+            </section>
+          )}
+        </>
+      )}
+    </div>
+  );
+}

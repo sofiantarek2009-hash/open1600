@@ -1,0 +1,53 @@
+{
+  "manifest_version": 3,
+  "name": "Open1600 — Gemini Web Bridge",
+  "version": "3.0.0",
+  "description": "Connects Open1600 (local server or Vercel) directly to Gemini on the web (gemini.google.com) for free coaching and two-way sync.",
+  "icons": {
+    "16": "icons/icon-16.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
+  "action": {
+    "default_popup": "popup/popup.html",
+    "default_title": "Open1600 Gemini Bridge",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "48": "icons/icon-48.png",
+      "128": "icons/icon-128.png"
+    }
+  },
+  "permissions": [
+    "storage",
+    "tabs"
+  ],
+  "host_permissions": [
+    "http://127.0.0.1:8000/*",
+    "http://localhost:8000/*",
+    "https://*.vercel.app/*",
+    "https://gemini.google.com/*"
+  ],
+  "background": {
+    "service_worker": "service-worker.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "http://127.0.0.1:8000/*",
+        "http://localhost:8000/*",
+        "http://localhost:5173/*",
+        "http://127.0.0.1:4173/*",
+        "https://*.vercel.app/*"
+      ],
+      "js": ["content-localhost.js"],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://gemini.google.com/*"
+      ],
+      "js": ["content-gemini.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

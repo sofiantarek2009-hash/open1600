@@ -1,0 +1,23 @@
+[project]
+name = "open1600"
+version = "3.0.0"
+description = "Open1600 — Open-source Digital SAT preparation platform with adaptive modules, 46-archetype analytics, client-side PDF ingestion, Desmos tooling, and zero-trust BYOK AI tutoring."
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.115.0",
+    "uvicorn[standard]>=0.32.0",
+    "pymupdf>=1.24.0",
+    "pillow>=10.4.0",
+    "pydantic>=2.9.0",
+    "python-multipart>=0.0.12",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3.0",
+    "httpx>=0.27.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
