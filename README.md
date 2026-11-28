@@ -76,6 +76,10 @@ flowchart LR
   F[FastAPI + SQLite + PyMuPDF] -.local mode.-> A
 ```
 
+## Importing a Question-Bank File
+
+On the Import page you can drop a `.jsonl` or `.jsonl.gz` file (one `{"id","source","raw"}` record per line) as well as PDFs. It is parsed in your browser and stored only on your device; nothing is uploaded and no question data is in this repository. Math questions whose equations are images in the source file are skipped, because their text is incomplete.
+
 ## Question Counts (Honest Version)
 
 - **500** original questions ship with the app (all active by default), plus **32** optional non-official hard questions (off by default).

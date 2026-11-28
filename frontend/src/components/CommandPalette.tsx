@@ -148,6 +148,10 @@ export function CommandPalette({
             className="btn"
             style={{
               width: "100%",
+              height: "auto",
+              minHeight: "58px",
+              flexShrink: 0,
+              whiteSpace: "normal",
               justifyContent: "space-between",
               padding: "9px 12px",
               borderColor: "var(--border-subtle)",

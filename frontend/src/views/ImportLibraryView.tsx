@@ -287,7 +287,7 @@ export function ImportLibraryView({
             <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
               <label className="btn btn-primary" style={{ cursor: "pointer" }}>
                 {uploading ? "Processing..." : "Select PDF / JSON / CSV Files"}
-                <input type="file" multiple accept=".pdf,.json,.csv" className="visually-hidden" onChange={(e) => void handleFiles(e.target.files)} />
+                <input type="file" multiple accept=".pdf,.json,.csv,.jsonl,.gz" className="visually-hidden" onChange={(e) => void handleFiles(e.target.files)} />
               </label>
               {isLocalPy && (
                 <button type="button" className="btn" disabled={uploading} onClick={() => void handleScanFolder()}>

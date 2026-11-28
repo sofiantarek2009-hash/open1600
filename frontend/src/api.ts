@@ -21,6 +21,7 @@ import type {
   VocabCard,
 } from "./types";
 import { parsePdfFileInBrowser } from "./engine/browserPdfParser";
+import { isJsonlFile, parseJsonlFileInBrowser } from "./engine/browserJsonlParser";
 import {
   addCustomQuestionLocal,
   addCustomVocabLocal,
@@ -416,7 +417,8 @@ export const api = {
   },
 
   uploadPdfs: async (files: FileList | File[]) => {
-    if (await isPythonBackendAvailable()) {
+    const hasJsonl = Array.from(files).some((f) => isJsonlFile(f.name));
+    if (!hasJsonl && (await isPythonBackendAvailable())) {
       const fd = new FormData();
       for (const f of Array.from(files)) fd.append("files", f);
       return req<{
@@ -432,7 +434,9 @@ export const api = {
     let totalAdded = 0;
     const reports: Array<Record<string, unknown>> = [];
     for (const f of Array.from(files)) {
-      const { questions, warnings } = await parsePdfFileInBrowser(f, archetypes);
+      const { questions, warnings } = isJsonlFile(f.name)
+        ? await parseJsonlFileInBrowser(f, archetypes)
+        : await parsePdfFileInBrowser(f, archetypes);
       for (const q of questions) {
         addCustomQuestionLocal(q);
         totalAdded += 1;
