@@ -1,4 +1,4 @@
-import { ArrowRight, CheckCircle2, Copy, ExternalLink } from "lucide-react";
+import { ArrowRight, CheckCircle2, Copy, ExternalLink, Minus, Plus } from "lucide-react";
 import { useState } from "react";
 import { MathText } from "../components/MathText";
 import type { DesmosTrick } from "../types";
@@ -10,6 +10,8 @@ interface DesmosLabViewProps {
 }
 
 export function DesmosLabView({ tricks, onStartDrill, onNotify }: DesmosLabViewProps) {
+  const [calcMode, setCalcMode] = useState<"calculator" | "scientific">("calculator");
+  const [calcHeight, setCalcHeight] = useState(640);
   const [selectedId, setSelectedId] = useState(tricks[0]?.id || "");
   const [quizAnswers, setQuizAnswers] = useState<Record<string, number>>({});
   const [categoryFilter, setCategoryFilter] = useState("All");
@@ -196,13 +198,29 @@ export function DesmosLabView({ tricks, onStartDrill, onNotify }: DesmosLabViewP
 
         <div className="card" style={{ padding: 0, overflow: "hidden", position: "sticky", top: "24px" }}>
           <div style={{ padding: "10px 14px", background: "var(--bg-subtle)", borderBottom: "1px solid var(--border-subtle)", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <strong style={{ fontSize: "0.9rem" }}>Interactive Desmos Calculator</strong>
-            <span style={{ fontSize: "0.78rem", color: "var(--text-secondary)" }}>Wrench icon → Degrees</span>
+            <div style={{ display: "flex", gap: "4px", alignItems: "center", flexWrap: "wrap" }}>
+              <button type="button" className={`btn btn-sm ${calcMode === "calculator" ? "btn-primary" : ""}`} aria-pressed={calcMode === "calculator"} onClick={() => setCalcMode("calculator")}>
+                Graphing
+              </button>
+              <button type="button" className={`btn btn-sm ${calcMode === "scientific" ? "btn-primary" : ""}`} aria-pressed={calcMode === "scientific"} onClick={() => setCalcMode("scientific")}>
+                Scientific
+              </button>
+            </div>
+            <div style={{ display: "flex", gap: "4px", alignItems: "center" }}>
+              <button type="button" className="btn btn-sm" aria-label="Make calculator shorter" disabled={calcHeight <= 400} onClick={() => setCalcHeight((h) => Math.max(400, h - 120))}>
+                <Minus size={13} />
+              </button>
+              <span style={{ fontSize: "0.72rem", color: "var(--text-secondary)" }}>Size</span>
+              <button type="button" className="btn btn-sm" aria-label="Make calculator taller" disabled={calcHeight >= 880} onClick={() => setCalcHeight((h) => Math.min(880, h + 120))}>
+                <Plus size={13} />
+              </button>
+            </div>
           </div>
           <iframe
-            title="Desmos Graphing Calculator"
-            src="https://www.desmos.com/calculator"
-            style={{ width: "100%", height: "640px", border: "none", background: "#fff" }}
+            key={calcMode}
+            title={calcMode === "calculator" ? "Desmos Graphing Calculator" : "Desmos Scientific Calculator"}
+            src={`https://www.desmos.com/${calcMode}`}
+            style={{ width: "100%", height: `${calcHeight}px`, border: "none", background: "#fff" }}
           />
         </div>
       </div>

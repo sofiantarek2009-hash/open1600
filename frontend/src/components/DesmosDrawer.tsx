@@ -1,4 +1,4 @@
-import { Copy, ExternalLink, Minimize2, X } from "lucide-react";
+import { Copy, ExternalLink, Minus, Plus, X } from "lucide-react";
 import { useState } from "react";
 
 interface DesmosDrawerProps {
@@ -7,6 +7,12 @@ interface DesmosDrawerProps {
   expressions?: string[];
 }
 
+const SIZES = [
+  { w: "min(92vw, 380px)", h: "min(60vh, 380px)", label: "Small" },
+  { w: "min(92vw, 540px)", h: "min(72vh, 520px)", label: "Medium" },
+  { w: "min(96vw, 760px)", h: "min(86vh, 700px)", label: "Large" },
+];
+
 const DEFAULT_SHORTCUTS = [
   "y_1 ~ m x_1 + b",
   "x_1 = [1.3, 2.7, 4.1]",
@@ -14,7 +20,8 @@ const DEFAULT_SHORTCUTS = [
 ];
 
 export function DesmosDrawer({ open, onClose, expressions }: DesmosDrawerProps) {
-  const [expanded, setExpanded] = useState(false);
+  const [size, setSize] = useState(1);
+  const [mode, setMode] = useState<"calculator" | "scientific">("calculator");
   const [copiedIdx, setCopiedIdx] = useState<number | null>(null);
 
   if (!open) return null;
@@ -34,8 +41,8 @@ export function DesmosDrawer({ open, onClose, expressions }: DesmosDrawerProps) 
   return (
     <aside
       className="desmos-floating"
-      aria-label="Desmos Graphing Calculator"
-      style={expanded ? { width: "min(96vw, 760px)", height: "min(86vh, 700px)" } : undefined}
+      aria-label={mode === "calculator" ? "Desmos Graphing Calculator" : "Desmos Scientific Calculator"}
+      style={{ width: SIZES[size].w, height: SIZES[size].h }}
     >
       <div
         style={{
@@ -49,8 +56,15 @@ export function DesmosDrawer({ open, onClose, expressions }: DesmosDrawerProps) 
         }}
       >
         <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
-          <strong style={{ fontSize: "0.88rem" }}>Desmos Calculator</strong>
-          <span className="pill pill-blue">Reminder: Switch Wrench to Degrees for Trig!</span>
+          <div role="group" aria-label="Calculator type" style={{ display: "flex", gap: "4px" }}>
+            <button type="button" className={`btn btn-sm ${mode === "calculator" ? "btn-primary" : ""}`} aria-pressed={mode === "calculator"} onClick={() => setMode("calculator")}>
+              Graphing
+            </button>
+            <button type="button" className={`btn btn-sm ${mode === "scientific" ? "btn-primary" : ""}`} aria-pressed={mode === "scientific"} onClick={() => setMode("scientific")}>
+              Scientific
+            </button>
+          </div>
+          {mode === "calculator" && <span className="pill pill-blue">Wrench → Degrees for trig</span>}
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: "4px" }}>
           <a
@@ -65,10 +79,23 @@ export function DesmosDrawer({ open, onClose, expressions }: DesmosDrawerProps) 
           <button
             type="button"
             className="btn btn-sm"
-            onClick={() => setExpanded((v) => !v)}
-            title="Toggle calculator size"
+            onClick={() => setSize((v) => Math.max(0, v - 1))}
+            disabled={size === 0}
+            title="Make calculator smaller"
+            aria-label="Make calculator smaller"
           >
-            <Minimize2 size={13} />
+            <Minus size={13} />
+          </button>
+          <span style={{ fontSize: "0.72rem", color: "var(--text-secondary)", minWidth: "44px", textAlign: "center" }}>{SIZES[size].label}</span>
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => setSize((v) => Math.min(SIZES.length - 1, v + 1))}
+            disabled={size === SIZES.length - 1}
+            title="Make calculator larger"
+            aria-label="Make calculator larger"
+          >
+            <Plus size={13} />
           </button>
           <button type="button" className="btn btn-sm" onClick={onClose} aria-label="Close Desmos Calculator">
             <X size={14} />
@@ -103,8 +130,9 @@ export function DesmosDrawer({ open, onClose, expressions }: DesmosDrawerProps) 
       </div>
 
       <iframe
-        title="Desmos Graphing Calculator"
-        src="https://www.desmos.com/calculator"
+        key={mode}
+        title={mode === "calculator" ? "Desmos Graphing Calculator" : "Desmos Scientific Calculator"}
+        src={`https://www.desmos.com/${mode}`}
         className="desmos-iframe"
       />
     </aside>
