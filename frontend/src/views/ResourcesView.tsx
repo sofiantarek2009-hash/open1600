@@ -56,7 +56,7 @@ export function ResourcesView() {
         <article className="card" style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
           <h2 style={{ margin: 0, fontSize: "1.02rem" }}>About Open1600 &amp; Contact</h2>
           <p style={{ margin: 0, fontSize: "0.84rem", color: "var(--text-secondary)" }}>
-            Built and open-sourced under the MIT License by <strong>Sofian Tarek</strong> so any student can access calibrated adaptive modules, Desmos drills, deep timing diagnostics, and multi-AI study tools for free.
+            Built and open-sourced under the MIT License by <strong>Sofian Mousa</strong> so any student can access calibrated adaptive modules, Desmos drills, deep timing diagnostics, and multi-AI study tools for free.
           </p>
           <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", marginTop: "4px" }}>
             <a

@@ -1,4 +1,4 @@
-import { Activity, AlertTriangle, ArrowUpDown, Clock, Flame, Play, Target, Zap } from "lucide-react";
+import { Activity, AlertTriangle, ArrowUpDown, Clock, Flame, HelpCircle, Play, Target, Zap } from "lucide-react";
 import { useState } from "react";
 import type { AppView, DashboardData, DeepAnalyticsData, QuadrantArchetypePoint } from "../types";
 
@@ -66,10 +66,13 @@ export function AnalyticsView({ dashboard, analytics, onStartDrill, onNavigate }
         <div>
           <h1 className="page-title">Performance Analytics</h1>
           <p className="page-subtitle">
-            Pinpoints not just what you missed, but where accurate questions take too long and exactly what keeps your score below 1600.
+            Spot slow-but-accurate Speed Traps (&gt;71s R&amp;W / &gt;95s Math), Sure-confidence trap misses, and Desmos vs. Hand timing gaps—everything holding back 1600.
           </p>
         </div>
-        <div style={{ display: "flex", gap: "6px" }}>
+        <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
+          <button type="button" className="btn btn-sm" onClick={() => onNavigate("manual")}>
+            <HelpCircle size={13} /> Open Manual &amp; Definitions
+          </button>
           <button type="button" className={`btn btn-sm ${tier === "simple" ? "btn-primary" : ""}`} onClick={() => setTier("simple")}>
             Simple View
           </button>
@@ -299,17 +302,7 @@ export function AnalyticsView({ dashboard, analytics, onStartDrill, onNavigate }
             </div>
 
             <div className="table-wrapper" tabIndex={0} role="region" aria-labelledby="arch-table-title">
-              <table
-                className="data-table"
-                style={
-                  {
-                    "--col-2": '"Archetype"',
-                    "--col-3": '"Accuracy"',
-                    "--col-4": '"Avg Speed"',
-                    "--col-5": '"Status & Action"',
-                  } as Record<string, string>
-                }
-              >
+              <table className="data-table">
                 <thead>
                   <tr>
                     <th onClick={() => toggleSort("code")}>
@@ -331,17 +324,17 @@ export function AnalyticsView({ dashboard, analytics, onStartDrill, onNavigate }
                     return (
                       <tr key={row.code}>
                         <th>{row.code}</th>
-                        <td>
+                        <td data-label="Archetype">
                           <div style={{ fontWeight: 600 }}>{row.name}</div>
                           <div style={{ fontSize: "0.74rem", color: "var(--text-muted)" }}>{row.domain_name}</div>
                         </td>
-                        <td className="tabular">
+                        <td data-label="Accuracy" className="tabular">
                           {row.accuracy_pct !== null ? `${row.accuracy_pct}% (${row.correct_count}/${row.attempts_count})` : "—"}
                         </td>
-                        <td className="tabular">
+                        <td data-label="Avg Speed" className="tabular">
                           {row.avg_time_sec !== null ? `${row.avg_time_sec}s / ${row.target_sec}s` : `— / ${row.target_sec}s`}
                         </td>
-                        <td>
+                        <td data-label="Status & Action">
                           <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
                             <span className={`pill ${meta.cls}`}>{meta.label}</span>
                             <button

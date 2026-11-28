@@ -12,6 +12,7 @@ from backend.database import ROOT_DIR
 from backend.seed.curriculum_data import DESMOS_TRICKS, PLAYBOOKS, VOCAB_CARDS
 from backend.seed.explanations_enrichment import enrich_builtin_question
 from backend.seed.questions_community_hard import COMMUNITY_HARD_QUESTIONS
+from backend.seed.questions_expanded import EXPANDED_BUILTIN_QUESTIONS
 from backend.seed.questions_math import MATH_QUESTIONS
 from backend.seed.questions_rw import RW_QUESTIONS
 from backend.seed.seven_day_plan import SEVEN_DAY_PLAN
@@ -57,7 +58,10 @@ def _normalize_web_question(raw_q: dict[str, Any]) -> dict[str, Any]:
 
 
 def build_web_seed_payload() -> dict[str, Any]:
-    builtin = [_normalize_web_question({**q, "source": "builtin"}) for q in [*MATH_QUESTIONS, *RW_QUESTIONS]]
+    builtin = [
+        _normalize_web_question({**q, "source": "builtin"})
+        for q in [*MATH_QUESTIONS, *RW_QUESTIONS, *EXPANDED_BUILTIN_QUESTIONS]
+    ]
     community = [_normalize_web_question(q) for q in COMMUNITY_HARD_QUESTIONS]
     domains = [
         {
@@ -79,7 +83,7 @@ def build_web_seed_payload() -> dict[str, Any]:
         for a in ARCHETYPES
     ]
     return {
-        "version": 3,
+        "version": 4,
         "builtin_questions": builtin,
         "community_hard_questions": community,
         "domains": domains,

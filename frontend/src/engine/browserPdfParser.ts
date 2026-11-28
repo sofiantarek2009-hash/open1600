@@ -14,7 +14,7 @@ const DOMAIN_NAME_TO_ID: Array<[RegExp, string, string, SectionId]> = [
   [/craft and structure/i, "craft_structure", "Craft and Structure", "reading_writing"],
   [/expression of ideas/i, "expression_ideas", "Expression of Ideas", "reading_writing"],
   [/standard english/i, "standard_english", "Standard English Conventions", "reading_writing"],
-  [/problem[- ]solving.*data/i, "problem_solving", "Problem-Solving and Data Analysis", "math"],
+  [/problem[- ]solving.*data/i, "problem_solving_data", "Problem-Solving and Data Analysis", "math"],
   [/geometry.*trigonometry/i, "geometry_trig", "Geometry and Trigonometry", "math"],
   [/advanced math/i, "advanced_math", "Advanced Math", "math"],
   [/\balgebra\b/i, "algebra", "Algebra", "math"],

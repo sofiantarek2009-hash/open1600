@@ -155,7 +155,7 @@ function defaultState(): PersistedState {
       target_score: 1590,
       test_date: "",
       timeframe_days: 7,
-      onboarded: false,
+      onboarded: true,
       exclude_bluebook: true,
       include_non_official: false,
       last_skill_export_at: "",

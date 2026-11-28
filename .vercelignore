@@ -1,0 +1,10 @@
+backend/
+tests/
+chrome-extension/
+data/
+raw_pdfs/
+.venv/
+.pytest_cache/
+pyproject.toml
+uv.lock
+start.sh

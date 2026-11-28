@@ -8,6 +8,8 @@ import {
   ChevronUp,
   Clock,
   Flame,
+  HelpCircle,
+  Play,
   SlidersHorizontal,
   Sparkles,
   Target,
@@ -23,6 +25,7 @@ interface DashboardViewProps {
   onNavigate: (view: AppView) => void;
   onStartDrill: (opts: Record<string, unknown>) => void;
   onOpenSettings: () => void;
+  onOpenBaseline: () => void;
   onOpenProgressCard: () => void;
 }
 
@@ -135,6 +138,7 @@ export function DashboardView({
   onNavigate,
   onStartDrill,
   onOpenSettings,
+  onOpenBaseline,
   onOpenProgressCard,
 }: DashboardViewProps) {
   const [sectionTab, setSectionTab] = useState<"all" | "reading_writing" | "math">("all");
@@ -173,8 +177,11 @@ export function DashboardView({
         <div className="page-header" style={{ alignItems: "center" }}>
           <div>
             <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap", marginBottom: "6px" }}>
-              <span className="pill pill-blue">{dashboard.baseline.practice_test_name}</span>
               <span className="pill pill-easy tabular">
+                {dashboard.bank_summary.total_active_questions} Ready-to-Solve Questions · Zero Setup Required
+              </span>
+              <span className="pill pill-blue">{dashboard.baseline.practice_test_name}</span>
+              <span className="pill tabular">
                 <Flame size={12} /> {dashboard.streak_days}d streak · {dashboard.daily_completed_today}/{dashboard.daily_goal_target} today
               </span>
               {dashboard.include_non_official && <span className="pill pill-non-official">Non-Official Hard Qs Included</span>}
@@ -204,13 +211,46 @@ export function DashboardView({
               onClick={() =>
                 onStartDrill({
                   mode: "rapid_drill",
-                  domain_ids: [dashboard.top_roi[0]?.domain_id || "algebra", "geometry_trig", "standard_english"],
-                  limit: 5,
-                  title: "Daily 5-Question Warmup",
+                  limit: 10,
+                  title: "Instant 10-Question Mixed Drill",
                 })
               }
             >
-              <Zap size={14} /> Daily 5-Q Warmup
+              <Play size={14} /> Start Solving Now
+            </button>
+            <button
+              type="button"
+              className="btn"
+              onClick={() =>
+                onStartDrill({
+                  mode: "adaptive_mock",
+                  mock_scale: "full",
+                  title: "Full Adaptive SAT Practice Test",
+                })
+              }
+            >
+              <Clock size={14} /> Full Adaptive SAT Test
+            </button>
+            <button
+              type="button"
+              className="btn"
+              onClick={() =>
+                onStartDrill({
+                  mode: "gauntlet",
+                  difficulties: ["Hard"],
+                  limit: 15,
+                  time_pressure: 0.85,
+                  title: "Hard Module 2 Gauntlet",
+                })
+              }
+            >
+              <Zap size={14} /> Hard Module 2 Gauntlet
+            </button>
+            <button type="button" className="btn" onClick={() => onNavigate("manual")}>
+              <HelpCircle size={14} /> How to Use &amp; Glossary
+            </button>
+            <button type="button" className="btn" onClick={onOpenBaseline}>
+              <Target size={14} /> Set My Baseline
             </button>
             <button type="button" className="btn" onClick={() => onNavigate("analytics")}>
               <Activity size={14} /> Analytics

@@ -120,7 +120,7 @@ def test_export_web_seed_payload():
     from backend.export_web_seed import build_web_seed_payload
 
     payload = build_web_seed_payload()
-    assert len(payload["builtin_questions"]) == 108
+    assert len(payload["builtin_questions"]) == 500
     assert len(payload["community_hard_questions"]) == 32
     assert len(payload["archetypes"]) == 46
     builtin_ids = {q["id"] for q in payload["builtin_questions"]}

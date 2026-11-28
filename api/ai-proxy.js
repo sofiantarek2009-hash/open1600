@@ -39,7 +39,7 @@ async function readBody(req) {
   return raw ? JSON.parse(raw) : {};
 }
 
-export default async function handler(req, res) {
+module.exports = async function handler(req, res) {
   const secFetchSite = req.headers["sec-fetch-site"];
   if (secFetchSite && !ALLOWED_SITES.has(String(secFetchSite))) {
     return sendJson(res, 403, { error: "Cross-site requests are blocked." });

@@ -1,4 +1,4 @@
-import { Bookmark, CheckCircle2, Copy, FileText, FolderSearch, Image as ImageIcon, Search, ShieldCheck, Upload, Wand2 } from "lucide-react";
+import { Bookmark, CheckCircle2, Copy, FileText, FolderSearch, Image as ImageIcon, Play, Search, ShieldCheck, Upload, Wand2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import { GeminiActionMenu } from "../components/GeminiActionMenu";
@@ -11,6 +11,7 @@ import type { ArchetypeDef, DashboardData, Question } from "../types";
 interface ImportLibraryViewProps {
   dashboard: DashboardData;
   archetypes: ArchetypeDef[];
+  onStartDrill: (opts: Record<string, unknown>) => void;
   onBankUpdated: () => void;
   onDashboardUpdated: (d: DashboardData) => void;
   onNotify: (msg: string) => void;
@@ -19,6 +20,7 @@ interface ImportLibraryViewProps {
 export function ImportLibraryView({
   dashboard,
   archetypes,
+  onStartDrill,
   onBankUpdated,
   onDashboardUpdated,
   onNotify,
@@ -194,9 +196,12 @@ export function ImportLibraryView({
       <section className="card" style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
         <div className="page-header">
           <div>
-            <h1 className="page-title">Question Bank &amp; Browser PDF Importer</h1>
+            <span className="pill pill-easy tabular">
+              {dashboard.bank_summary.total_active_questions} Ready-to-Solve Built-In Questions — Zero Setup Needed
+            </span>
+            <h1 className="page-title" style={{ marginTop: "6px" }}>Question Bank &amp; Browser Explorer</h1>
             <p className="page-subtitle">
-              College Board&apos;s Educator Question Bank holds roughly <strong>2,650–3,500+ total items</strong> (~<strong>970+</strong> excluding active Bluebook tests). Drop official PDFs below — parsed locally right in your browser with zero copyrighted uploads stored on servers.
+              Start solving any question immediately below or hit <strong>Practice Current Filter</strong>. Optionally, you can also drag in your own free PDFs from College Board&apos;s Educator Question Bank (~2,650–3,500+ total, ~970+ non-Bluebook)—parsed right inside your browser.
             </p>
           </div>
           <label
@@ -249,65 +254,70 @@ export function ImportLibraryView({
         </div>
       </section>
 
-      <section className="grid-2">
-        <div
-          className="card"
-          style={{
-            border: "2px dashed var(--brand-primary)",
-            display: "flex",
-            flexDirection: "column",
-            alignItems: "center",
-            justifyContent: "center",
-            textAlign: "center",
-            gap: "10px",
-            minHeight: "180px",
-          }}
-          onDragOver={(e) => e.preventDefault()}
-          onDrop={(e) => {
-            e.preventDefault();
-            void handleFiles(e.dataTransfer.files);
-          }}
-        >
-          <Upload size={26} color="var(--brand-primary)" />
-          <div>
-            <strong>Drop College Board PDFs (or JSON / CSV) here</strong>
-            <p style={{ margin: "4px 0 0", fontSize: "0.82rem", color: "var(--text-secondary)" }}>
-              Works directly in browser (Vercel &amp; Local): extracts IDs, domains, skills, archetypes, choices, and rationales.
-            </p>
-          </div>
-          <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
-            <label className="btn btn-primary" style={{ cursor: "pointer" }}>
-              {uploading ? "Processing..." : "Select PDF / JSON / CSV Files"}
-              <input type="file" multiple accept=".pdf,.json,.csv" className="visually-hidden" onChange={(e) => void handleFiles(e.target.files)} />
-            </label>
-            {isLocalPy && (
-              <button type="button" className="btn" disabled={uploading} onClick={() => void handleScanFolder()}>
-                <FolderSearch size={15} /> Scan raw_pdfs/
-              </button>
+      <details className="card">
+        <summary style={{ cursor: "pointer", fontWeight: 700, fontSize: "0.96rem", listStylePosition: "inside" }}>
+          Optional: Import Your Own Official College Board PDFs, CSV, or AI JSON ({dashboard.bank_summary.official_cb_imported} imported so far)
+        </summary>
+        <section className="grid-2" style={{ marginTop: "14px" }}>
+          <div
+            className="card"
+            style={{
+              border: "2px dashed var(--brand-primary)",
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              justifyContent: "center",
+              textAlign: "center",
+              gap: "10px",
+              minHeight: "180px",
+            }}
+            onDragOver={(e) => e.preventDefault()}
+            onDrop={(e) => {
+              e.preventDefault();
+              void handleFiles(e.dataTransfer.files);
+            }}
+          >
+            <Upload size={26} color="var(--brand-primary)" />
+            <div>
+              <strong>Drop College Board PDFs (or JSON / CSV) here</strong>
+              <p style={{ margin: "4px 0 0", fontSize: "0.82rem", color: "var(--text-secondary)" }}>
+                Works directly in browser (Vercel &amp; Local): extracts IDs, domains, skills, archetypes, choices, and rationales.
+              </p>
+            </div>
+            <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+              <label className="btn btn-primary" style={{ cursor: "pointer" }}>
+                {uploading ? "Processing..." : "Select PDF / JSON / CSV Files"}
+                <input type="file" multiple accept=".pdf,.json,.csv" className="visually-hidden" onChange={(e) => void handleFiles(e.target.files)} />
+              </label>
+              {isLocalPy && (
+                <button type="button" className="btn" disabled={uploading} onClick={() => void handleScanFolder()}>
+                  <FolderSearch size={15} /> Scan raw_pdfs/
+                </button>
+              )}
+            </div>
+            {importResult && (
+              <div className="pill pill-easy" style={{ borderRadius: "8px", padding: "6px 12px" }}>
+                {importResult}
+              </div>
             )}
           </div>
-          {importResult && (
-            <div className="pill pill-easy" style={{ borderRadius: "8px", padding: "6px 12px" }}>
-              {importResult}
-            </div>
-          )}
-        </div>
 
-        <div className="card" style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
-          <strong>Paste AI-Generated Questions or JSON Array</strong>
-          <textarea
-            className="textarea"
-            rows={5}
-            placeholder='Paste ```json [...] ``` questions from Gemini, ChatGPT, or Claude...'
-            value={pasteText}
-            onChange={(e) => setPasteText(e.target.value)}
-            style={{ fontFamily: "monospace", fontSize: "0.8rem" }}
-          />
-          <button type="button" className="btn btn-primary" disabled={uploading || !pasteText.trim()} onClick={() => void handlePasteImport()}>
-            Import Pasted Questions
-          </button>
-        </div>
-      </section>
+          <div className="card" style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+            <strong>Paste AI-Generated Questions or JSON Array</strong>
+            <textarea
+              className="textarea"
+              rows={5}
+              placeholder='Paste ```json [...] ``` questions from Gemini, ChatGPT, or Claude...'
+              value={pasteText}
+              onChange={(e) => setPasteText(e.target.value)}
+              style={{ fontFamily: "monospace", fontSize: "0.8rem" }}
+            />
+            <button type="button" className="btn btn-primary" disabled={uploading || !pasteText.trim()} onClick={() => void handlePasteImport()}>
+              Import Pasted Questions
+            </button>
+          </div>
+        </section>
+      </details>
 
       <section className="card" style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px" }}>
@@ -363,8 +373,29 @@ export function ImportLibraryView({
             {dashboard.include_non_official && <option value="community_hard">Non-Official Hard (32)</option>}
             <option value="gemini_generated">AI Variants &amp; Imports</option>
           </select>
-          <button type="button" className="btn btn-primary" onClick={() => void loadQuestions()}>
+          <button type="button" className="btn" onClick={() => void loadQuestions()}>
             <Search size={14} /> Filter
+          </button>
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() =>
+              onStartDrill({
+                mode: archetypeFilter ? "archetype_drill" : "rapid_drill",
+                domain_ids: domainFilter ? [domainFilter] : [],
+                archetype_codes: archetypeFilter ? [archetypeFilter] : [],
+                difficulties: diffFilter ? [diffFilter] : [],
+                exclude_bluebook: excludeBluebook,
+                limit: 15,
+                title: archetypeFilter
+                  ? `${archetypeFilter} Bank Drill`
+                  : domainFilter
+                  ? `${dashboard.domains.find((d) => d.id === domainFilter)?.name || domainFilter} Drill`
+                  : "Filtered Bank Practice",
+              })
+            }
+          >
+            <Play size={14} /> Practice Current Filter
           </button>
         </div>
 

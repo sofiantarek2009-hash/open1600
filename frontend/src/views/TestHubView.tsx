@@ -1,13 +1,14 @@
-import { ArrowRight, Flame, Play, ShieldAlert, SlidersHorizontal, Timer, Zap } from "lucide-react";
+import { ArrowRight, Flame, HelpCircle, Play, ShieldAlert, SlidersHorizontal, Timer, Zap } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api } from "../api";
-import type { ArchetypeDef, DashboardData, SectionId, SessionSummary } from "../types";
+import type { AppView, ArchetypeDef, DashboardData, SectionId, SessionSummary } from "../types";
 
 interface TestHubViewProps {
   dashboard: DashboardData;
   archetypes: ArchetypeDef[];
   onStartDrill: (opts: Record<string, unknown>) => void;
   onResumeSession: (sessionId: string) => void;
+  onNavigate: (view: AppView) => void;
   onDashboardUpdated: (d: DashboardData) => void;
   onNotify: (msg: string) => void;
 }
@@ -17,6 +18,7 @@ export function TestHubView({
   archetypes,
   onStartDrill,
   onResumeSession,
+  onNavigate,
   onDashboardUpdated,
   onNotify,
 }: TestHubViewProps) {
@@ -101,11 +103,14 @@ export function TestHubView({
         <div>
           <h1 className="page-title">Practice, Modules &amp; 1600 Gauntlets</h1>
           <p className="page-subtitle">
-            Run full adaptive tests, isolated Module 1/2 sections, pure Hard-tier 1600 gauntlets with tighter clocks, or custom 46-archetype drills.
+            Module 1 requires ~67%+ to unlock Hard Module 2; Hard Gauntlets drill pure tough items (with optional 3-Lives Survival), and Clock Multipliers tighten your timer.
           </p>
         </div>
 
         <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+          <button type="button" className="btn btn-sm" onClick={() => onNavigate("manual")}>
+            <HelpCircle size={13} /> Manual &amp; Definitions
+          </button>
           <button
             type="button"
             className={`btn btn-sm ${moduleSection === "reading_writing" ? "btn-primary" : ""}`}

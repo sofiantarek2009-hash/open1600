@@ -20,4 +20,4 @@ Open1600 is a free, open-source, browser-first Digital SAT preparation platform 
 
 ## Reporting a Vulnerability
 
-If you discover a security issue, please email **Sofian Tarek** at **sofiantarek2009@gmail.com** rather than posting exploit details in a public GitHub issue first. I will investigate and patch validated reports promptly.
+If you discover a security issue, please email **Sofian Mousa** at **sofiantarek2009@gmail.com** rather than posting exploit details in a public GitHub issue first. I will investigate and patch validated reports promptly.

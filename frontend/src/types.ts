@@ -434,5 +434,6 @@ export type AppView =
   | "playbooks"
   | "library"
   | "mistakes"
+  | "manual"
   | "resources"
   | "gemini";

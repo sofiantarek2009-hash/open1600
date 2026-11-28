@@ -122,3 +122,65 @@ def test_curriculum_desmos_playbooks_vocab_and_plan():
             assert b not in day["roi_focus"]
         for task in day["tasks"]:
             assert task["action_type"] in ("drill", "playbook", "desmos", "mock", "gemini_review", "mistakes")
+
+
+def test_expanded_392_questions_integrity():
+    from backend.seed.questions_expanded import EXPANDED_BUILTIN_QUESTIONS
+
+    assert len(EXPANDED_BUILTIN_QUESTIONS) == 392
+    exp_math = [q for q in EXPANDED_BUILTIN_QUESTIONS if q["section"] == "math"]
+    exp_rw = [q for q in EXPANDED_BUILTIN_QUESTIONS if q["section"] == "reading_writing"]
+    assert len(exp_math) == 240
+    assert len(exp_rw) == 152
+
+    all_500 = [*MATH_QUESTIONS, *RW_QUESTIONS, *EXPANDED_BUILTIN_QUESTIONS]
+    assert len(all_500) == 500
+    all_532 = [*all_500, *COMMUNITY_HARD_QUESTIONS]
+    all_ids = [q["id"] for q in all_532]
+    assert len(all_ids) == len(set(all_ids)) == 532
+
+    arch_counts: dict[str, int] = {a.code: 0 for a in ARCHETYPES}
+    for q in EXPANDED_BUILTIN_QUESTIONS:
+        enriched = enrich_builtin_question(q)
+        dom = DOMAIN_MAP[enriched["domain_id"]]
+        assert enriched["source"] == "builtin"
+        assert enriched["section"] == dom.section
+        assert enriched["skill"] in dom.skills, f"{enriched['id']} bad skill {enriched['skill']}"
+        assert enriched["archetype_code"] in ARCHETYPE_MAP
+        assert enriched["difficulty"] in ("Easy", "Medium", "Hard")
+        for field in ("passage", "prompt", "rationale"):
+            txt = enriched.get(field, "")
+            clean = txt.replace("\\$", "").replace("$$", "")
+            assert clean.count("$") % 2 == 0, f"Unbalanced $ in {enriched['id']} {field}: {txt}"
+        if enriched["section"] == "math":
+            assert enriched.get("desmos_tip", "").strip(), f"Missing desmos_tip on {enriched['id']}"
+        if enriched["question_type"] == "mcq":
+            texts = [c["text"] for c in enriched["choices"]]
+            assert [c["label"] for c in enriched["choices"]] == ["A", "B", "C", "D"]
+            assert len(set(texts)) == 4, f"Duplicate choices in {enriched['id']}: {texts}"
+            assert enriched["correct_answer"] in ("A", "B", "C", "D")
+            for c_txt in texts:
+                clean_c = c_txt.replace("\\$", "").replace("$$", "")
+                assert clean_c.count("$") % 2 == 0, f"Unbalanced $ in choice of {enriched['id']}: {c_txt}"
+        else:
+            assert len(enriched["accepted_answers"]) >= 1
+            assert enriched["correct_answer"]
+
+    for q in all_500:
+        en = enrich_builtin_question(q)
+        arch_counts[en["archetype_code"]] += 1
+
+    for code, cnt in arch_counts.items():
+        assert cnt >= 6, f"Archetype {code} has only {cnt} built-in items (< 6)"
+
+    banned_draft = ("Wait:", "Wait—", "Wait —", "Wait carefully", "Let's ")
+    for q in EXPANDED_BUILTIN_QUESTIONS:
+        blob = " ".join([
+            q.get("passage", ""),
+            q.get("prompt", ""),
+            q.get("rationale", ""),
+            " ".join(c["text"] for c in q.get("choices", [])),
+            " ".join(q.get("trap_analysis", {}).values()),
+        ])
+        for phrase in banned_draft:
+            assert phrase not in blob, f"Stray draft text {phrase!r} in {q['id']}"

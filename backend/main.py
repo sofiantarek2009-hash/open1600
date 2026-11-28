@@ -708,7 +708,7 @@ def list_questions(
     bookmarked: bool = False,
     has_visual: bool | None = None,
     search: str | None = None,
-    limit: int = Query(50, ge=1, le=200),
+    limit: int = Query(50, ge=1, le=1000),
     offset: int = Query(0, ge=0),
 ) -> dict[str, Any]:
     with get_conn() as conn:

@@ -68,7 +68,12 @@ def enrich_builtin_question(q: dict[str, Any]) -> dict[str, Any]:
     explanations + Desmos tips, while leaving passage, prompt, choices, and answers untouched.
     """
     out = dict(q)
-    code, name = classify_archetype(out)
+    explicit_code = str(out.get("archetype_code") or "").strip()
+    if explicit_code in ARCHETYPE_MAP:
+        code = explicit_code
+        name = ARCHETYPE_MAP[code].name
+    else:
+        code, name = classify_archetype(out)
     out["archetype_code"] = code
     out["archetype_name"] = name
     out["module_tier"] = classify_module_tier(out.get("difficulty", "Medium"))

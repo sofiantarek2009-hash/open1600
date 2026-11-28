@@ -401,12 +401,13 @@ def seed_initial_data(db_path: Path | None = None) -> None:
     from backend.seed.curriculum_data import VOCAB_CARDS
     from backend.seed.explanations_enrichment import enrich_builtin_question
     from backend.seed.questions_community_hard import COMMUNITY_HARD_QUESTIONS
+    from backend.seed.questions_expanded import EXPANDED_BUILTIN_QUESTIONS
     from backend.seed.questions_math import MATH_QUESTIONS
     from backend.seed.questions_rw import RW_QUESTIONS
     from backend.seed.seven_day_plan import SEVEN_DAY_PLAN
 
     with get_conn(db_path) as conn:
-        for q in [*MATH_QUESTIONS, *RW_QUESTIONS]:
+        for q in [*MATH_QUESTIONS, *RW_QUESTIONS, *EXPANDED_BUILTIN_QUESTIONS]:
             enriched = enrich_builtin_question(q)
             upsert_question(conn, enriched, merge_only_missing=False, refresh_enrichment=True)
 

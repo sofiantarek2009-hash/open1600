@@ -812,23 +812,8 @@ dialog[open]:where(:not([data-closing])) {
     background: var(--bg-subtle);
   }
 
-  .data-table td:nth-child(2)::before {
-    content: var(--col-2, "Archetype") ": ";
-    font-weight: 650;
-    color: var(--text-secondary);
-  }
-  .data-table td:nth-child(3)::before {
-    content: var(--col-3, "Accuracy") ": ";
-    font-weight: 650;
-    color: var(--text-secondary);
-  }
-  .data-table td:nth-child(4)::before {
-    content: var(--col-4, "Avg Speed") ": ";
-    font-weight: 650;
-    color: var(--text-secondary);
-  }
-  .data-table td:nth-child(5)::before {
-    content: var(--col-5, "Status") ": ";
+  .data-table td[data-label]::before {
+    content: attr(data-label) ": ";
     font-weight: 650;
     color: var(--text-secondary);
   }

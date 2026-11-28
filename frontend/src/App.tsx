@@ -8,6 +8,7 @@ import {
   Command,
   Compass,
   Database,
+  HelpCircle,
   LayoutDashboard,
   Menu,
   PlayCircle,
@@ -30,6 +31,7 @@ import { DesmosLabView } from "./views/DesmosLabView";
 import { ExamRunnerView } from "./views/ExamRunnerView";
 import { GeminiHubView } from "./views/GeminiHubView";
 import { ImportLibraryView } from "./views/ImportLibraryView";
+import { ManualView } from "./views/ManualView";
 import { MistakeClinicView } from "./views/MistakeClinicView";
 import { PlaybooksView } from "./views/PlaybooksView";
 import { ResourcesView } from "./views/ResourcesView";
@@ -46,6 +48,7 @@ export function App() {
   const [archetypes, setArchetypes] = useState<ArchetypeDef[]>([]);
   const [activeSession, setActiveSession] = useState<ActiveSession | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [baselineModalOpen, setBaselineModalOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [progressCardOpen, setProgressCardOpen] = useState(false);
   const [focusMode, setFocusMode] = useState(false);
@@ -284,6 +287,9 @@ export function App() {
                   <button type="button" className={`nav-btn ${view === "library" ? "active" : ""}`} onClick={() => navigate("library")}>
                     <Database size={15} /> Question Bank
                   </button>
+                  <button type="button" className={`nav-btn ${view === "manual" ? "active" : ""}`} onClick={() => navigate("manual")}>
+                    <HelpCircle size={15} /> How to Use &amp; Glossary
+                  </button>
                   <button type="button" className={`nav-btn ${view === "resources" ? "active" : ""}`} onClick={() => navigate("resources")}>
                     <Compass size={15} /> Resources &amp; Info
                   </button>
@@ -331,6 +337,7 @@ export function App() {
               onNavigate={navigate}
               onStartDrill={startDrill}
               onOpenSettings={() => setSettingsOpen(true)}
+              onOpenBaseline={() => setBaselineModalOpen(true)}
               onOpenProgressCard={() => setProgressCardOpen(true)}
             />
           )}
@@ -353,6 +360,7 @@ export function App() {
               archetypes={archetypes}
               onStartDrill={startDrill}
               onResumeSession={resumeSession}
+              onNavigate={navigate}
               onDashboardUpdated={handleDashboardUpdated}
               onNotify={notify}
             />
@@ -381,6 +389,7 @@ export function App() {
             <ImportLibraryView
               dashboard={dashboard}
               archetypes={archetypes}
+              onStartDrill={startDrill}
               onBankUpdated={() => void refreshDashboard()}
               onDashboardUpdated={handleDashboardUpdated}
               onNotify={notify}
@@ -389,6 +398,7 @@ export function App() {
           {view === "mistakes" && (
             <MistakeClinicView onStartDrill={startDrill} onMistakesUpdated={() => void refreshDashboard()} onNotify={notify} />
           )}
+          {view === "manual" && <ManualView onNavigate={navigate} onStartDrill={startDrill} />}
           {view === "resources" && <ResourcesView />}
           {view === "gemini" && (
             <GeminiHubView
@@ -404,7 +414,7 @@ export function App() {
         {!hideChrome && (
           <footer className="app-footer">
             <span>
-              <strong>Open1600</strong> (MIT License) · Built by <strong>Sofian Tarek</strong> (
+              <strong>Open1600</strong> (MIT License) · Built by <strong>Sofian Mousa</strong> (
               <a href="https://github.com/sofiantarek2009-hash/open1600" target="_blank" rel="noopener noreferrer">
                 @sofiantarek2009-hash
               </a>{" "}
@@ -420,9 +430,13 @@ export function App() {
       <SettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} dashboard={dashboard} onUpdated={handleDashboardUpdated} onNotify={notify} />
 
       <OnboardingModal
-        open={!dashboard.onboarded}
+        open={baselineModalOpen}
         dashboard={dashboard}
-        onComplete={(d) => handleDashboardUpdated(d)}
+        onClose={() => setBaselineModalOpen(false)}
+        onComplete={(d) => {
+          handleDashboardUpdated(d);
+          setBaselineModalOpen(false);
+        }}
         onNotify={notify}
       />
 

@@ -18,20 +18,20 @@ def test_full_api_e2e_workflow(tmp_path, monkeypatch):
     init_db(db_path, seed=True)
 
     with TestClient(app) as client:
-        # 1. Health & Baseline Dashboard (108 official/built-in active; Non-Official OFF by default)
+        # 1. Health & Baseline Dashboard (500 official/built-in active; Non-Official OFF by default)
         h = client.get("/api/health").json()
-        assert h["question_count"] == 108
+        assert h["question_count"] == 500
 
         dash = client.get("/api/dashboard").json()
         assert dash["scores"]["total_score"] == 1120
         assert dash["include_non_official"] is False
-        assert dash["bank_summary"]["total_active_questions"] == 108
+        assert dash["bank_summary"]["total_active_questions"] == 500
         assert dash["bank_summary"]["community_hard_questions"] == 32
         assert len(dash["domains"]) == 8
         assert len(dash["archetype_stats"]) == 46
 
-        q_default = client.get("/api/questions?limit=200").json()
-        assert q_default["total"] == 108
+        q_default = client.get("/api/questions?limit=600").json()
+        assert q_default["total"] == 500
         assert all(item["source"] != "community_hard" for item in q_default["items"])
         assert client.get("/api/questions?source=community_hard").json()["total"] == 0
 
@@ -39,17 +39,17 @@ def test_full_api_e2e_workflow(tmp_path, monkeypatch):
         archs = client.get("/api/archetypes").json()
         assert len(archs["archetypes"]) == 46
 
-        # 3. Non-Official Opt-In Gate (OFF 108 -> ON 140 -> OFF 108)
+        # 3. Non-Official Opt-In Gate (OFF 500 -> ON 532 -> OFF 500)
         u_on = client.put("/api/diagnostic", json={"include_non_official": True}).json()
         assert u_on["include_non_official"] is True
-        assert u_on["bank_summary"]["total_active_questions"] == 140
+        assert u_on["bank_summary"]["total_active_questions"] == 532
         q_comm = client.get("/api/questions?source=community_hard&limit=50").json()
         assert q_comm["total"] == 32
         assert all(item["is_non_official"] is True for item in q_comm["items"])
 
         u_off = client.put("/api/diagnostic", json={"include_non_official": False}).json()
         assert u_off["include_non_official"] is False
-        assert u_off["bank_summary"]["total_active_questions"] == 108
+        assert u_off["bank_summary"]["total_active_questions"] == 500
         assert client.get("/api/questions?source=community_hard").json()["total"] == 0
 
         # 4. Update diagnostic bars & restore

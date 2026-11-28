@@ -8,10 +8,11 @@ interface OnboardingModalProps {
   open: boolean;
   dashboard: DashboardData;
   onComplete: (nextDash: DashboardData) => void;
+  onClose?: () => void;
   onNotify: (msg: string) => void;
 }
 
-export function OnboardingModal({ open, dashboard, onComplete, onNotify }: OnboardingModalProps) {
+export function OnboardingModal({ open, dashboard, onComplete, onClose, onNotify }: OnboardingModalProps) {
   const [baselineScore, setBaselineScore] = useState(dashboard.baseline.score);
   const [targetScore, setTargetScore] = useState(dashboard.target_score);
   const [timeframe, setTimeframe] = useState<StudyTimeframe>(dashboard.timeframe_days || 7);
@@ -45,8 +46,8 @@ export function OnboardingModal({ open, dashboard, onComplete, onNotify }: Onboa
   return (
     <ModalDialog
       open={open}
-      onClose={() => void saveAndEnter(true)}
-      title="Welcome to Open1600 — Set Your SAT Starting Point"
+      onClose={() => (onClose ? onClose() : void saveAndEnter(true))}
+      title="Set or Customize Your SAT Starting Point"
       width="min(94vw, 720px)"
     >
       <p style={{ margin: 0, fontSize: "0.88rem", color: "var(--text-secondary)" }}>

@@ -13,9 +13,10 @@ It runs **100% client-side in any modern browser** (ready for free static deploy
 
 ## Live Web App
 
-> **Live Demo URL:** *(Pending Vercel deployment — deploy directly from this repo with `vercel --prod` and link your URL here.)*
+- **Live Web App (Zero Setup):** https://open1600.vercel.app
+- **Source Code (MIT License):** https://github.com/sofiantarek2009-hash/open1600
 
-When hosted on Vercel (or opened as a static build), **every core feature runs directly inside your browser** using `localStorage`, Web Crypto (`PBKDF2` + `AES-GCM`), JSZip, KaTeX, and `pdfjs-dist` — no database server or user account required.
+Open **https://open1600.vercel.app** and start solving immediately across **500 built-in original SAT questions** (`300` Math + `200` R&W) with **no login, no PDF upload required, and zero blocking setup modals**. Everything runs inside your browser using `localStorage`, Web Crypto (`PBKDF2` + `AES-GCM`), JSZip, KaTeX, and `pdfjs-dist`.
 
 ---
 
@@ -30,13 +31,14 @@ Most SAT prep sites charge monthly fees, lock explanations behind paywalls, hide
   - Interactive **Accuracy × Speed Quadrant**, **Confidence Calibration** (blind-spot detection on missed High-Confidence items), **Desmos vs. Algebraic Speed Delta**, and **What-If Domain Score Simulator**.
 - **1600 Hard Gauntlet, 3-Lives Survival & Time-Pressure Modes:** Train under tighter time multipliers (`1.0x`, `0.85x`, `0.75x`, `0.60x`) and 3-Lives Survival gauntlets so official test pacing feels relaxed.
 - **Compressed SM-2 Spaced Mistakes Clinic:** Automatically schedules missed items on a `2h → 8h → 24h → 72h` accelerated curve with Confidence & Solve Method tags and a collapsible Scratchpad drawer.
+- **Built-In Site Manual & 39-Term Searchable Glossary (`ManualView.tsx`):** Every score bar, SAT timing rule, analytics bottleneck metric, shortcut key, and AI concept is defined clearly inside **How to Use & Glossary**, with 1-click drill links directly inside each guide.
 - **Interactive Desmos Lab & Study Guides:** Step-by-step Desmos shortcuts (`~` regression, random-`X` list equivalence checks, circle intersections, Degree-mode alerts), Top 12 Hard Module traps, Decision Tree, Test-Day Checklist, and curated **free external resources**.
 - **Multi-AI Skill Exporter (Gemini / Claude / ChatGPT) + Two-Way `SAT1600_SYNC`:**
   - Downloads self-contained skill ZIP kits (`SKILL.md`, `CLAUDE_PROJECT_INSTRUCTIONS.md`, `CHATGPT_CUSTOM_GPT_INSTRUCTIONS.md`) containing your live domain profile, archetype playbook, Desmos handbook, grammar rules, math formulas, CSV index, and bank — **100% free** on web chat UIs.
   - Paste any `SAT1600_SYNC` JSON block back into Open1600 to update local progress, analytics, and mistake logs.
 - **Client-Side & Local PDF Ingestion:** Parse your own legally downloaded College Board SAT Suite Question Bank PDFs directly in the browser (`pdfjs-dist`) on Vercel, or locally with PyMuPDF (`pymupdf`) for high-DPI diagram crops.
 - **Verified AI Question Variant Generator (BYOK):** Once you finish the question bank, optionally generate fresh isomorphic variants with strict structural, balanced-LaTeX, and single-correct-choice checks before saving.
-- **Strict Opt-In Gate for Non-Official Questions:** Ships with **108** built-in starter questions (`60` Math + `48` R&W) active by default, plus **32** clearly labeled **Non-Official Hard Module 2** practice items (`20` Math + `12` R&W) that remain **OFF** (`include_non_official = false`) unless explicitly enabled.
+- **Strict Opt-In Gate for Non-Official Questions:** Ships with **500** built-in starter questions (`300` Math + `200` R&W covering all 8 domains and 46 archetypes) active immediately by default, plus **32** clearly labeled **Non-Official Hard Module 2** practice items (`20` Math + `12` R&W; `532` total when enabled) that remain **OFF** (`include_non_official = false`) unless explicitly opted in.
 
 ---
 
@@ -53,12 +55,12 @@ Open1600 treats user API keys as untrusted to store anywhere in plaintext or ser
 
 ## Quick Start
 
-### Option 1: Free Browser-Only Web App (Vercel / Static Build)
-Open the deployed Vercel link (or build `frontend/dist/` yourself with `cd frontend && npm install && npm run build`) — **no installation needed**.
+### Option 1: Instant Web App (Vercel / Browser-Only)
+Open **https://open1600.vercel.app** — **zero installation or account needed**.
 
-1. Click **Load Sample 1120 Profile** or **Enter My Own Scores** in the onboarding dialog.
-2. Practice immediately with the built-in starter set, or drop your own Question Bank PDFs into **Question Bank** (`pdfjs-dist` parses them completely inside your browser).
-3. Download your free **Gemini**, **Claude**, or **ChatGPT** Skill ZIP under **AI Coach & Skills**.
+1. Click **Start Solving Now**, **Full Adaptive SAT Test**, or **Hard Module 2 Gauntlet** directly from Overview to begin practicing across all **500 built-in questions**.
+2. Open **How to Use & Glossary** in the sidebar anytime for clear explanations, keyboard shortcuts, and definitions, or click **Set My Baseline** when you want to enter your own score bars.
+3. Optionally expand the **PDF / JSON Importer** inside **Question Bank** to parse your own College Board Question Bank PDFs locally in the browser (`pdfjs-dist`), or download your free **Gemini**, **Claude**, or **ChatGPT** Skill ZIP under **AI Coach & Skills**.
 
 ### Option 2: Run Locally with Python FastAPI + SQLite + PyMuPDF
 Ideal if you want crisp PyMuPDF visual diagram cropping on imported College Board PDFs and SQLite persistence:
@@ -109,5 +111,5 @@ uv run python -m backend.export_web_seed
 ## License & Author
 
 - **License:** [MIT License](LICENSE) — free for students, teachers, and contributors everywhere.
-- **Created by:** **Sofian Tarek** — [@sofiantarek2009-hash](https://github.com/sofiantarek2009-hash) · `sofiantarek2009@gmail.com`
+- **Created by:** **Sofian Mousa** — [@sofiantarek2009-hash](https://github.com/sofiantarek2009-hash) · `sofiantarek2009@gmail.com`
 - Contributions and PRs are welcome! See [CONTRIBUTING.md](CONTRIBUTING.md).

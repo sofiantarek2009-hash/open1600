@@ -1,6 +1,7 @@
 import { ArrowRight, Command, Search } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { AppView, ArchetypeDef, DesmosTrick } from "../types";
+import { GLOSSARY_TERMS } from "../engine/manualData";
 import { STUDY_GUIDES } from "../engine/studyGuidesData";
 import { ModalDialog } from "./ModalDialog";
 
@@ -66,6 +67,20 @@ export function CommandPalette({
       hint: "Concise lessons + checklist",
       run: () => onNavigate("guides"),
     },
+    {
+      id: "act_manual",
+      group: "Views",
+      label: "Open How to Use & SAT Glossary",
+      hint: "Manual, shortcuts, 40+ clear definitions",
+      run: () => onNavigate("manual"),
+    },
+    ...GLOSSARY_TERMS.map((g) => ({
+      id: `gloss_${g.id}`,
+      group: `Glossary (${g.category})`,
+      label: g.term,
+      hint: g.shortDef.slice(0, 95) + (g.shortDef.length > 95 ? "..." : ""),
+      run: () => onNavigate("manual"),
+    })),
     {
       id: "act_ai",
       group: "Views",
