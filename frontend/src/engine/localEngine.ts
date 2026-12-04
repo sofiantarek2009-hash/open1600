@@ -37,8 +37,10 @@ import {
   getImportedQuestionsSync,
   getUserUploadedQuestionsSync,
   hydrateImportedBank,
+  purgeShadowedCbImports,
   upsertImportedQuestionsBatch,
 } from "./importedBankStore";
+import { sanitizeQuestion } from "../lib/questionText";
 import { reclassifyQuestionTopic } from "./browserPdfParser";
 
 interface SeedBundle {
@@ -224,6 +226,7 @@ export async function hydrateImportedBankLocal(): Promise<void> {
     (q) => reclassifyQuestionTopic(q, archs)
   );
   const cachedUser = getUserUploadedQuestionsSync();
+  await purgeShadowedCbImports();
   if (cachedUser.length > 0) {
     const updated = cachedUser
       .map((q) => reclassifyQuestionTopic(q, archs))
@@ -384,7 +387,8 @@ export function getAllQuestions(state = loadState()): Question[] {
   for (const q of state.custom_questions) byId.set(q.id, q);
   for (const q of getImportedQuestionsSync()) byId.set(q.id, q);
 
-  return Array.from(byId.values()).map((q) => {
+  return Array.from(byId.values()).map((raw) => {
+    const q = sanitizeQuestion(raw);
     const ov = state.question_overrides[q.id];
     if (!ov) return q;
     return {

@@ -131,13 +131,42 @@ export function getUserUploadedQuestionsSync(): Question[] {
   return importedQuestionsCache;
 }
 
+const CB_SOURCE_SET = new Set(["college_board_qb", "college_board_linear"]);
+
 export function getImportedQuestionsSync(): Question[] {
   if (bundledCbQuestions.length === 0) return importedQuestionsCache;
   if (importedQuestionsCache.length === 0) return bundledCbQuestions;
-  const byId = new Map<string, Question>();
-  for (const q of bundledCbQuestions) byId.set(q.id, q);
-  for (const q of importedQuestionsCache) byId.set(q.id, q);
-  return Array.from(byId.values());
+  // The curated bundled pack is authoritative for Official CB ids: stale browser-parsed copies
+  // (which can carry header/answer text or split glyphs) must never override it.
+  const bundledIds = new Set(bundledCbQuestions.map((q) => q.id));
+  const out: Question[] = [...bundledCbQuestions];
+  for (const q of importedQuestionsCache) {
+    if (CB_SOURCE_SET.has(q.source) && bundledIds.has(q.id)) continue;
+    out.push(q);
+  }
+  return out;
+}
+
+/** Drop stale user-imported Official CB copies that the bundled pack already covers. */
+export async function purgeShadowedCbImports(): Promise<number> {
+  if (bundledCbQuestions.length === 0 || importedQuestionsCache.length === 0) return 0;
+  const bundledIds = new Set(bundledCbQuestions.map((q) => q.id));
+  const stale = importedQuestionsCache.filter((q) => CB_SOURCE_SET.has(q.source) && bundledIds.has(q.id));
+  if (stale.length === 0) return 0;
+  importedQuestionsCache = importedQuestionsCache.filter((q) => !(CB_SOURCE_SET.has(q.source) && bundledIds.has(q.id)));
+  if (hasIndexedDb()) {
+    try {
+      const db = await openDb();
+      const tx = db.transaction(STORE_QUESTIONS, "readwrite");
+      const store = tx.objectStore(STORE_QUESTIONS);
+      for (const q of stale) store.delete(q.id);
+      await txPromise(tx, () => undefined);
+      db.close();
+    } catch {
+      // cache already updated; ignore storage failure
+    }
+  }
+  return stale.length;
 }
 
 export async function upsertImportedQuestionsBatch(
