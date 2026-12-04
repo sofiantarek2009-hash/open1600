@@ -35,6 +35,7 @@ export function TestHubView({
   const [limit, setLimit] = useState(15);
   const [excludeBluebook, setExcludeBluebook] = useState(dashboard.exclude_bluebook);
   const [archSearch, setArchSearch] = useState("");
+  const [officialCbOnly, setOfficialCbOnly] = useState(false);
   const [togglingNonOfficial, setTogglingNonOfficial] = useState(false);
   const [sessions, setSessions] = useState<SessionSummary[]>(dashboard.recent_sessions);
 
@@ -80,8 +81,27 @@ export function TestHubView({
     }
   };
 
-  const launchCustom = () => {
+  const startScopedDrill = (opts: Record<string, unknown>) => {
+    if (officialCbOnly && dashboard.bank_summary.official_cb_imported === 0) {
+      onNotify("Upload your Official College Board PDFs first before drilling CB-only.");
+      onNavigate("one_day");
+      return;
+    }
     onStartDrill({
+      ...opts,
+      ...(officialCbOnly
+        ? {
+            official_cb_only: true,
+            sources: ["college_board_qb", "college_board_linear"],
+            include_non_official: false,
+            exclude_bluebook: false,
+          }
+        : {}),
+    });
+  };
+
+  const launchCustom = () => {
+    startScopedDrill({
       mode,
       section: section || undefined,
       domain_ids: selectedDomains,
@@ -128,31 +148,53 @@ export function TestHubView({
         </div>
       </header>
 
-      {/* Time-Pressure Speed Control */}
-      <section className="card" style={{ padding: "12px 16px", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px" }}>
-        <div style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "0.84rem" }}>
-          <Timer size={16} color="var(--brand-primary)" />
-          <strong>Clock Speed Multiplier:</strong>
-          <span style={{ color: "var(--text-secondary)" }}>Cut allowed test time to build speed headroom on Hard Module 2.</span>
-        </div>
-        <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
-          {(
-            [
-              [1.0, "1.0× Normal"],
-              [0.85, "0.85× Tight"],
-              [0.75, "0.75× Speed"],
-              [0.65, "0.65× Sprint"],
-            ] as const
-          ).map(([val, lbl]) => (
-            <button
-              key={val}
-              type="button"
-              className={`btn btn-sm ${timePressure === val ? "btn-primary" : ""}`}
-              onClick={() => setTimePressure(val)}
-            >
-              {lbl}
+      {/* Time-Pressure Speed Control & Source Pool */}
+      <section className="card" style={{ padding: "12px 16px", display: "flex", flexDirection: "column", gap: "10px" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "0.84rem" }}>
+            <strong>Source Pool:</strong>
+            <button type="button" className={`btn btn-sm ${!officialCbOnly ? "btn-primary" : ""}`} onClick={() => setOfficialCbOnly(false)}>
+              All Active ({dashboard.bank_summary.total_active_questions})
             </button>
-          ))}
+            <button type="button" className={`btn btn-sm ${officialCbOnly ? "btn-primary" : ""}`} onClick={() => setOfficialCbOnly(true)}>
+              Uploaded Official CB Only ({dashboard.bank_summary.official_cb_imported})
+            </button>
+            {officialCbOnly && dashboard.bank_summary.official_cb_imported === 0 && (
+              <button type="button" className="btn btn-sm" onClick={() => onNavigate("one_day")}>
+                Upload CB PDFs →
+              </button>
+            )}
+          </div>
+          <button type="button" className="btn btn-sm" onClick={() => onNavigate("one_day")}>
+            Open 1-Day Test-Tomorrow Mode →
+          </button>
+        </div>
+
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px", paddingTop: "10px", borderTop: "1px solid var(--border-subtle)" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "0.84rem" }}>
+            <Timer size={16} color="var(--brand-primary)" />
+            <strong>Clock Speed Multiplier:</strong>
+            <span style={{ color: "var(--text-secondary)" }}>Cut allowed test time to build speed headroom on Hard Module 2.</span>
+          </div>
+          <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
+            {(
+              [
+                [1.0, "1.0× Normal"],
+                [0.85, "0.85× Tight"],
+                [0.75, "0.75× Speed"],
+                [0.65, "0.65× Sprint"],
+              ] as const
+            ).map(([val, lbl]) => (
+              <button
+                key={val}
+                type="button"
+                className={`btn btn-sm ${timePressure === val ? "btn-primary" : ""}`}
+                onClick={() => setTimePressure(val)}
+              >
+                {lbl}
+              </button>
+            ))}
+          </div>
         </div>
       </section>
 
@@ -171,7 +213,7 @@ export function TestHubView({
               type="button"
               className="btn btn-primary btn-sm"
               onClick={() =>
-                onStartDrill({
+                startScopedDrill({
                   mode: "adaptive_mock",
                   mock_scale: "compact",
                   exclude_bluebook: excludeBluebook,
@@ -186,7 +228,7 @@ export function TestHubView({
               type="button"
               className="btn btn-sm"
               onClick={() =>
-                onStartDrill({
+                startScopedDrill({
                   mode: "adaptive_mock",
                   mock_scale: "full",
                   exclude_bluebook: excludeBluebook,
@@ -212,7 +254,7 @@ export function TestHubView({
             type="button"
             className="btn btn-primary btn-sm"
             onClick={() =>
-              onStartDrill({
+              startScopedDrill({
                 mode: "module_1",
                 section: moduleSection,
                 exclude_bluebook: excludeBluebook,
@@ -237,7 +279,7 @@ export function TestHubView({
               type="button"
               className="btn btn-primary btn-sm"
               onClick={() =>
-                onStartDrill({
+                startScopedDrill({
                   mode: "module_2_hard",
                   section: moduleSection,
                   exclude_bluebook: excludeBluebook,
@@ -251,7 +293,7 @@ export function TestHubView({
               type="button"
               className="btn btn-sm"
               onClick={() =>
-                onStartDrill({
+                startScopedDrill({
                   mode: "module_2_easy",
                   section: moduleSection,
                   exclude_bluebook: excludeBluebook,
@@ -283,7 +325,7 @@ export function TestHubView({
             type="button"
             className="btn btn-danger btn-sm"
             onClick={() =>
-              onStartDrill({
+              startScopedDrill({
                 mode: "gauntlet",
                 section: section || undefined,
                 difficulties: ["Hard"],

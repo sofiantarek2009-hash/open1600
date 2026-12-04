@@ -3,10 +3,17 @@
  * {"id", "source", "raw"}), optionally gzipped. Everything runs in the browser;
  * nothing is uploaded and nothing is bundled with the app.
  *
- * Math records whose equations were exported as images (blank gaps in the text)
- * cannot be shown correctly, so they are skipped and counted in the warnings.
+ * Math records whose equations exist only as PDF vector drawings (blank gaps in
+ * text-only JSONL exports) are skipped with a clear prompt to drop the original
+ * College Board PDF directly instead so 100% of math equations render cleanly.
  */
 import type { ArchetypeDef, Choice, Question, SectionId } from "../types";
+import {
+  extractAcceptedAnswersFromBlock,
+  extractTrapsFromRationale,
+  fixPdfSplitGlyphs,
+  matchArchetypeForSkill,
+} from "./browserPdfParser";
 
 const DOMAINS: Array<[string, string, string, SectionId]> = [
   ["Information and Ideas", "info_ideas", "Information and Ideas", "reading_writing"],
@@ -18,12 +25,6 @@ const DOMAINS: Array<[string, string, string, SectionId]> = [
   ["Problem-Solving and Data Analysis", "problem_solving_data", "Problem-Solving and Data Analysis", "math"],
   ["Geometry and Trigonometry", "geometry_trig", "Geometry and Trigonometry", "math"],
 ];
-
-// The source PDF splits some "rt" letter pairs ("repor ted"); rejoin the common stems.
-const SPLIT_RT = /\b(Mar|[Rr]epor|[Pp]ar|[Vv]er|[Ii]nver|[Uu]ncer|[Ii]mpor|[Ss]uppor|[Ee]xpor|[Cc]er|[Ss]hor|[Ee]xper|[Ss]or|[Pp]or|[Aa]r|[Dd]ep|[Aa]ler|[Ee]ffor|[Ss]tar|[Ss]por|[Ss]ummar) (t[a-z]*)\b/g;
-function fixSplit(t: string): string {
-  return t.replace(SPLIT_RT, (_m, a, b) => a + b);
-}
 
 const HAS_GAP = /\s[,.?](\s|$)/;
 
@@ -37,24 +38,6 @@ async function readText(file: File): Promise<string> {
     return await new Response(stream).text();
   }
   return await file.text();
-}
-
-function pickArchetype(skill: string, domainId: string, archetypes: ArchetypeDef[]): { code: string; name: string } {
-  const cands = archetypes.filter((a) => a.domain_id === domainId);
-  const s = skill.toLowerCase();
-  const words = s.split(/[^a-z0-9]+/).filter((w) => w.length >= 4);
-  let best: ArchetypeDef | undefined;
-  let bestScore = 0;
-  for (const a of cands) {
-    const hay = `${a.name} ${(a as { skill?: string }).skill ?? ""}`.toLowerCase();
-    const score = words.filter((w) => hay.includes(w)).length;
-    if (score > bestScore) {
-      best = a;
-      bestScore = score;
-    }
-  }
-  const pick = best ?? cands[0];
-  return pick ? { code: pick.code, name: pick.name } : { code: "", name: "" };
 }
 
 export async function parseJsonlFileInBrowser(
@@ -75,14 +58,13 @@ export async function parseJsonlFileInBrowser(
       skippedOther++;
       continue;
     }
-    const raw = fixSplit((rec.raw ?? "").replace(/\r/g, ""));
+    const raw = fixPdfSplitGlyphs((rec.raw ?? "").replace(/\r/g, ""));
     const id = rec.id ?? "";
     const header = /Difficulty\n(?:SAT\n)?([^\n]+)\n([\s\S]+?)\n(Easy|Medium|Hard)\nQuestion\n/.exec(raw);
     if (!id || !header) {
       skippedOther++;
       continue;
     }
-    // Domain and skill names can wrap over several lines, so match on the joined text.
     const rest = header[2].replace(/\s*\n\s*/g, " ").trim();
     const difficulty = header[3] as Question["difficulty"];
     const dom = DOMAINS.find((d) => rest.toLowerCase().startsWith(d[0].toLowerCase()));
@@ -95,16 +77,24 @@ export async function parseJsonlFileInBrowser(
       skippedImages++;
       continue;
     }
+
     const body = raw.slice(header.index + header[0].length);
-    const ans = /Correct Answer:\s*([^\n]+)/.exec(body);
-    if (!ans) {
+    const ans = /Correct\s*Answer:\s*([^\n]+)/i.exec(body);
+    const ratSplit = /\nRationale\b/i.exec(body);
+
+    const splitIdx = ans ? ans.index : ratSplit ? ratSplit.index : -1;
+    if (splitIdx < 0) {
       skippedOther++;
       continue;
     }
-    const before = body.slice(0, ans.index);
-    const after = body.slice(ans.index + ans[0].length);
-    const rationale = after.replace(/^\s*Rationale\n/, "").replace(/\n/g, " ").replace(/\s+/g, " ").trim();
-    const correct = ans[1].trim();
+
+    const before = body.slice(0, splitIdx);
+    const afterRaw = body.slice(splitIdx + (ans ? ans[0].length : 0));
+    const rationale = afterRaw
+      .replace(/^\s*Rationale\b[:\s]*/i, "")
+      .replace(/\n/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
 
     let stem = before;
     const choices: Choice[] = [];
@@ -117,17 +107,25 @@ export async function parseJsonlFileInBrowser(
       }
     }
     const isMcq = choices.length === 4;
+    const qType: "mcq" | "spr" = isMcq ? "mcq" : dom[3] === "math" ? "spr" : "mcq";
+
+    const { correct, accepted } = extractAcceptedAnswersFromBlock(ans ? ans[1].trim() : "", rationale, qType);
+    if (!correct) {
+      skippedImages++;
+      continue;
+    }
     if (!isMcq && /^[A-D]$/.test(correct)) {
       skippedImages++;
       continue;
     }
+
     const stemLines = stem.split("\n").map((l) => l.trim()).filter(Boolean);
     let passage = "";
     let prompt = stemLines.join(" ");
     if (dom[3] === "reading_writing" && stemLines.length > 1) {
       let qi = -1;
       for (let i = stemLines.length - 1; i >= 0; i--) {
-        if (/^(Which|What|Based on|According|The (student|writer)|Given)/i.test(stemLines[i])) {
+        if (/^(Which|What|Based on|According|The (student|writer)|Given|Why|How)/i.test(stemLines[i])) {
           qi = i;
           break;
         }
@@ -137,7 +135,10 @@ export async function parseJsonlFileInBrowser(
         prompt = stemLines.slice(qi).join(" ");
       }
     }
-    const arch = pickArchetype(skill, dom[1], archetypes);
+
+    const arch = matchArchetypeForSkill(skill, dom[1], `${passage} ${prompt}`, archetypes);
+    const traps = extractTrapsFromRationale(rationale, correct);
+
     questions.push({
       id: `cb_${id}`,
       source: "college_board_qb",
@@ -151,14 +152,14 @@ export async function parseJsonlFileInBrowser(
       module_tier: difficulty === "Hard" ? "module_2_hard" : difficulty === "Easy" ? "module_1" : "both",
       is_non_official: false,
       difficulty,
-      question_type: isMcq ? "mcq" : "spr",
+      question_type: qType,
       passage,
       prompt,
       choices,
       correct_answer: correct,
-      accepted_answers: [correct],
+      accepted_answers: accepted,
       rationale: rationale || "No rationale in the imported file.",
-      trap_analysis: {},
+      trap_analysis: traps,
       desmos_tip: "",
       desmos_expressions: [],
       rule_tag: arch.code ? `${arch.code}: ${arch.name}` : dom[2],
@@ -174,7 +175,11 @@ export async function parseJsonlFileInBrowser(
   }
 
   const warnings: string[] = [];
-  if (skippedImages) warnings.push(`${skippedImages} math questions skipped: their equations are images in the source, so the text is incomplete.`);
+  if (skippedImages) {
+    warnings.push(
+      `${skippedImages} Math questions in this text-only JSONL were skipped because equations in the source PDF are graphics. Drop your College Board Math PDF file directly here instead to render 100% of math questions.`
+    );
+  }
   if (skippedOther) warnings.push(`${skippedOther} records skipped (unrecognized format).`);
   return { questions, warnings };
 }

@@ -254,6 +254,12 @@ export function DashboardView({
             >
               <Zap size={14} /> Hard Module 2 Gauntlet
             </button>
+            <button type="button" className="btn" onClick={() => onNavigate("one_day")}>
+              <Flame size={14} /> Test Tomorrow (1-Day CB)
+            </button>
+            <button type="button" className="btn" onClick={() => onNavigate("formula_sheet")}>
+              <BookOpen size={14} /> Formula Sheet
+            </button>
             <button type="button" className="btn" onClick={() => onNavigate("manual")}>
               <HelpCircle size={14} /> How to Use &amp; Glossary
             </button>

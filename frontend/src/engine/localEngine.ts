@@ -32,6 +32,12 @@ import type {
   VocabCard,
 } from "../types";
 import { extractFirstJsonObject } from "../lib/variantEngine";
+import {
+  clearImportedQuestions,
+  getImportedQuestionsSync,
+  hydrateImportedBank,
+  upsertImportedQuestionsBatch,
+} from "./importedBankStore";
 
 interface SeedBundle {
   version: number;
@@ -200,6 +206,18 @@ export function loadState(): PersistedState {
   return memoryState;
 }
 
+export async function hydrateImportedBankLocal(): Promise<void> {
+  const state = loadState();
+  const legacy = state.custom_questions && state.custom_questions.length > 0 ? [...state.custom_questions] : undefined;
+  await hydrateImportedBank(legacy, () => {
+    const cur = loadState();
+    if (cur.custom_questions.length > 0) {
+      cur.custom_questions = [];
+      saveState(cur);
+    }
+  });
+}
+
 export function saveState(state: PersistedState): void {
   memoryState = state;
   try {
@@ -340,12 +358,13 @@ function sm2Next(ease: number, ivlHours: number, reps: number, quality: number):
 // -------------------- Question Access & Filtering --------------------
 
 export function getAllQuestions(state = loadState()): Question[] {
-  const combined = [
-    ...SEED.builtin_questions,
-    ...SEED.community_hard_questions,
-    ...state.custom_questions,
-  ];
-  return combined.map((q) => {
+  const byId = new Map<string, Question>();
+  for (const q of SEED.builtin_questions) byId.set(q.id, q);
+  for (const q of SEED.community_hard_questions) byId.set(q.id, q);
+  for (const q of state.custom_questions) byId.set(q.id, q);
+  for (const q of getImportedQuestionsSync()) byId.set(q.id, q);
+
+  return Array.from(byId.values()).map((q) => {
     const ov = state.question_overrides[q.id];
     if (!ov) return q;
     return {
@@ -1085,10 +1104,12 @@ export function queryQuestionsLocal(
 }
 
 function selectQuestionsForSession(state: PersistedState, req: Record<string, unknown>): Question[] {
-  const incNonOff =
-    typeof req.include_non_official === "boolean"
-      ? req.include_non_official
-      : state.settings.include_non_official;
+  const officialCbOnly = Boolean(req.official_cb_only);
+  const incNonOff = officialCbOnly
+    ? false
+    : typeof req.include_non_official === "boolean"
+    ? req.include_non_official
+    : state.settings.include_non_official;
   const exBb = typeof req.exclude_bluebook === "boolean" ? req.exclude_bluebook : state.settings.exclude_bluebook;
   const attemptedSet = new Set(state.attempts.map((a) => a.question_id));
 
@@ -1097,33 +1118,35 @@ function selectQuestionsForSession(state: PersistedState, req: Record<string, un
   const skills = (req.skills as string[] | undefined) || [];
   const archCodes = (req.archetype_codes as string[] | undefined) || [];
   const diffs = (req.difficulties as string[] | undefined) || [];
-  const sources = (req.sources as string[] | undefined) || [];
+  const sources = officialCbOnly
+    ? ["college_board_qb", "college_board_linear"]
+    : (req.sources as string[] | undefined) || [];
   const section = req.section as SectionId | undefined;
   const onlyMissed = Boolean(req.only_missed || req.mode === "mistake_review");
   const onlyUnseen = Boolean(req.only_unseen);
   const bookmarked = Boolean(req.bookmarked);
   const limit = Number(req.limit || 15);
 
-  pool = pool.filter((q) => {
+  const matchesCore = (q: Question) => {
     if (section && q.section !== section) return false;
     if (domainIds.length && !domainIds.includes(q.domain_id)) return false;
     if (skills.length && !skills.includes(q.skill)) return false;
     if (archCodes.length && !archCodes.includes(q.archetype_code)) return false;
     if (diffs.length && !diffs.includes(q.difficulty)) return false;
     if (sources.length && !sources.includes(q.source)) return false;
+    return true;
+  };
+
+  pool = pool.filter((q) => {
+    if (!matchesCore(q)) return false;
     if (onlyMissed && (!state.srs_cards[q.id] || state.srs_cards[q.id].resolved)) return false;
     if (onlyUnseen && attemptedSet.has(q.id)) return false;
     if (bookmarked && !q.bookmarked) return false;
     return true;
   });
 
-  if (pool.length === 0 && (onlyMissed || onlyUnseen)) {
-    pool = getActiveBank(state, { excludeBluebook: exBb, includeNonOfficial: incNonOff }).filter((q) => {
-      if (section && q.section !== section) return false;
-      if (domainIds.length && !domainIds.includes(q.domain_id)) return false;
-      if (archCodes.length && !archCodes.includes(q.archetype_code)) return false;
-      return true;
-    });
+  if (pool.length === 0 && (onlyMissed || onlyUnseen) && !officialCbOnly) {
+    pool = getActiveBank(state, { excludeBluebook: exBb, includeNonOfficial: incNonOff }).filter(matchesCore);
   }
 
   const ordered = shuffle(pool).sort((a, b) => Number(attemptedSet.has(a.id)) - Number(attemptedSet.has(b.id)));
@@ -1136,10 +1159,13 @@ function selectModuleMixLocal(
   targetMode: "module_1" | "module_2_hard" | "module_2_easy",
   excludeBluebook: boolean,
   includeNonOfficial: boolean,
-  limit: number
+  limit: number,
+  sources?: string[]
 ): Question[] {
   const pool = shuffle(
-    getActiveBank(state, { excludeBluebook, includeNonOfficial }).filter((q) => q.section === section)
+    getActiveBank(state, { excludeBluebook, includeNonOfficial }).filter(
+      (q) => q.section === section && (!sources || sources.length === 0 || sources.includes(q.source))
+    )
   );
   const easy = pool.filter((q) => q.difficulty === "Easy");
   const med = pool.filter((q) => q.difficulty === "Medium");
@@ -1203,10 +1229,15 @@ export function createSessionLocal(req: Record<string, unknown>): ActiveSession 
   const mode = String(req.mode || "practice");
   const timePressure = typeof req.time_pressure === "number" ? Math.max(0.5, Math.min(1.5, req.time_pressure)) : 1.0;
   const exBb = typeof req.exclude_bluebook === "boolean" ? req.exclude_bluebook : state.settings.exclude_bluebook;
-  const incNonOff =
-    typeof req.include_non_official === "boolean"
-      ? req.include_non_official
-      : state.settings.include_non_official;
+  const officialCbOnly = Boolean(req.official_cb_only);
+  const sources = officialCbOnly
+    ? ["college_board_qb", "college_board_linear"]
+    : (req.sources as string[] | undefined) || undefined;
+  const incNonOff = officialCbOnly
+    ? false
+    : typeof req.include_non_official === "boolean"
+    ? req.include_non_official
+    : state.settings.include_non_official;
 
   const sid = `sess_${Date.now().toString(36)}_${Math.random().toString(16).slice(2, 6)}`;
   let cfg: ActiveSession["config"];
@@ -1216,7 +1247,14 @@ export function createSessionLocal(req: Record<string, unknown>): ActiveSession 
   if (mode === "adaptive_mock") {
     const scale = String(req.mock_scale || "compact");
     const rwPer = scale === "full" ? 27 : 10;
-    const rwM1 = selectModuleMixLocal(state, "reading_writing", "module_1", exBb, incNonOff, rwPer);
+    const rwM1 = selectModuleMixLocal(state, "reading_writing", "module_1", exBb, incNonOff, rwPer, sources);
+    if (rwM1.length === 0) {
+      throw new Error(
+        officialCbOnly
+          ? "No Reading & Writing Official College Board questions imported yet. Upload an R&W College Board PDF first."
+          : "No Reading & Writing questions available."
+      );
+    }
     const rwIds = rwM1.map((q) => q.id);
     cfg = {
       stage: "rw_m1",
@@ -1227,6 +1265,8 @@ export function createSessionLocal(req: Record<string, unknown>): ActiveSession 
       math_m2_hard: null,
       time_limit_sec: Math.round((scale === "full" ? 32 * 60 : 12 * 60) * timePressure),
       time_pressure: timePressure,
+      sources,
+      official_cb_only: officialCbOnly,
     };
     title = title || (scale === "full" ? "Full Adaptive SAT Test" : "Compact Adaptive SAT Test");
     totalQ = rwIds.length;
@@ -1235,8 +1275,14 @@ export function createSessionLocal(req: Record<string, unknown>): ActiveSession 
     const defCnt = sec === "reading_writing" ? 27 : 22;
     const reqLim = Number(req.limit || 0);
     const cnt = reqLim > 0 && reqLim !== 15 ? reqLim : defCnt;
-    const qs = selectModuleMixLocal(state, sec, mode, exBb, incNonOff, cnt);
-    if (qs.length === 0) throw new Error("No questions available for this module.");
+    const qs = selectModuleMixLocal(state, sec, mode, exBb, incNonOff, cnt, sources);
+    if (qs.length === 0) {
+      throw new Error(
+        officialCbOnly
+          ? `No imported Official College Board questions available for ${sec === "math" ? "Math" : "R&W"}. Upload the matching College Board PDF first.`
+          : "No questions available for this module."
+      );
+    }
     const secLabel = sec === "reading_writing" ? "R&W" : "Math";
     const modLabel =
       mode === "module_1" ? "Module 1" : mode === "module_2_hard" ? "Module 2 (Hard)" : "Module 2 (Standard)";
@@ -1247,6 +1293,8 @@ export function createSessionLocal(req: Record<string, unknown>): ActiveSession 
       question_ids: qs.map((q) => q.id),
       time_limit_sec: Math.round(baseSec * timePressure),
       time_pressure: timePressure,
+      sources,
+      official_cb_only: officialCbOnly,
     };
     title = title || `${secLabel} ${modLabel} (${qs.length} Qs)`;
     totalQ = qs.length;
@@ -1260,7 +1308,13 @@ export function createSessionLocal(req: Record<string, unknown>): ActiveSession 
       // Fall back to Medium+Hard if insufficient pure Hard questions for filter
       qs = selectQuestionsForSession(state, { ...req, difficulties: ["Hard", "Medium"] });
     }
-    if (qs.length === 0) throw new Error("No questions match your selected filters.");
+    if (qs.length === 0) {
+      throw new Error(
+        officialCbOnly
+          ? "No imported Official College Board questions match your filters. Try adjusting filters or uploading more CB PDFs."
+          : "No questions match your selected filters."
+      );
+    }
     const perQ = req.section === "reading_writing" ? 71 : 95;
     const isTimed = mode === "exam" || mode === "gauntlet" || timePressure < 1;
     cfg = {
@@ -1270,6 +1324,8 @@ export function createSessionLocal(req: Record<string, unknown>): ActiveSession 
       time_limit_sec: isTimed ? Math.max(30, Math.round(qs.length * perQ * timePressure)) : null,
       time_pressure: timePressure,
       survival_lives: typeof req.survival_lives === "number" ? req.survival_lives : null,
+      sources,
+      official_cb_only: officialCbOnly,
     };
     title =
       title ||
@@ -1318,7 +1374,12 @@ export function submitAnswerLocal(sessionId: string, payload: Record<string, unk
   if (!q) throw new Error("Question not found");
 
   const ans = String(payload.user_answer || "");
-  const isOk = ans.trim() ? gradeQuestionClient(q, ans) : false;
+  const hasSelfGrade = typeof payload.self_graded_correct === "boolean";
+  const isOk = hasSelfGrade
+    ? Boolean(payload.self_graded_correct)
+    : ans.trim()
+    ? gradeQuestionClient(q, ans)
+    : false;
   const ts = nowIso();
 
   const existingIdx = state.attempts.findIndex((a) => a.session_id === sessionId && a.question_id === qid);
@@ -1342,7 +1403,7 @@ export function submitAnswerLocal(sessionId: string, payload: Record<string, unk
 
   sess.correct_count = state.attempts.filter((a) => a.session_id === sessionId && a.is_correct).length;
 
-  if (ans.trim()) {
+  if (ans.trim() || hasSelfGrade) {
     const prevSrs = state.srs_cards[qid];
     if (!isOk) {
       const next = sm2Next(prevSrs?.ease ?? 2.3, prevSrs?.interval_hours ?? 2.0, prevSrs?.repetitions ?? 0, 1);
@@ -1400,7 +1461,9 @@ export function advanceModuleLocal(sessionId: string): ActiveSession {
   const rwPer = scale === "full" ? 27 : 10;
   const mathPer = scale === "full" ? 22 : 8;
   const exBb = state.settings.exclude_bluebook;
-  const incNonOff = state.settings.include_non_official;
+  const officialCbOnly = Boolean(cfg.official_cb_only);
+  const sources = cfg.sources;
+  const incNonOff = officialCbOnly ? false : state.settings.include_non_official;
   const tp = cfg.time_pressure || 1.0;
 
   let routingMsg = "";
@@ -1412,7 +1475,7 @@ export function advanceModuleLocal(sessionId: string): ActiveSession {
     const ok = rw1.filter((id) => attMap.get(id)?.is_correct).length;
     const hard = rw1.length > 0 && ok / rw1.length >= 0.56;
     cfg.rw_m2_hard = hard;
-    const nextQs = selectModuleMixLocal(state, "reading_writing", hard ? "module_2_hard" : "module_2_easy", exBb, incNonOff, rwPer)
+    const nextQs = selectModuleMixLocal(state, "reading_writing", hard ? "module_2_hard" : "module_2_easy", exBb, incNonOff, rwPer, sources)
       .filter((q) => !rw1.includes(q.id));
     stages.rw_m2 = nextQs.map((q) => q.id);
     cfg.stage = "rw_m2";
@@ -1421,7 +1484,7 @@ export function advanceModuleLocal(sessionId: string): ActiveSession {
     cfg.time_limit_sec = Math.round((scale === "full" ? 32 * 60 : 12 * 60) * tp);
     routingMsg = `R&W Module 1: ${ok}/${rw1.length} -> Routed to ${hard ? "Hard" : "Standard"} Module 2`;
   } else if (cfg.stage === "rw_m2") {
-    const math1 = selectModuleMixLocal(state, "math", "module_1", exBb, incNonOff, mathPer);
+    const math1 = selectModuleMixLocal(state, "math", "module_1", exBb, incNonOff, mathPer, sources);
     stages.math_m1 = math1.map((q) => q.id);
     cfg.stage = "math_m1";
     cfg.stages = stages;
@@ -1433,7 +1496,7 @@ export function advanceModuleLocal(sessionId: string): ActiveSession {
     const ok = m1.filter((id) => attMap.get(id)?.is_correct).length;
     const hard = m1.length > 0 && ok / m1.length >= 0.58;
     cfg.math_m2_hard = hard;
-    const nextQs = selectModuleMixLocal(state, "math", hard ? "module_2_hard" : "module_2_easy", exBb, incNonOff, mathPer)
+    const nextQs = selectModuleMixLocal(state, "math", hard ? "module_2_hard" : "module_2_easy", exBb, incNonOff, mathPer, sources)
       .filter((q) => !m1.includes(q.id));
     stages.math_m2 = nextQs.map((q) => q.id);
     cfg.stage = "math_m2";
@@ -1629,13 +1692,18 @@ Quiz me ONE question at a time without spoiling the answer, track speed vs ${
 }
 
 export function addCustomQuestionLocal(q: Question): Question {
-  const state = loadState();
-  const exists = state.custom_questions.some((x) => x.id === q.id);
-  if (!exists) {
-    state.custom_questions.unshift(q);
-    saveState(state);
-  }
+  void upsertImportedQuestionsBatch([q]);
   return q;
+}
+
+export async function addCustomQuestionsBatchLocal(
+  qs: Question[]
+): Promise<{ added: number; updated: number }> {
+  return upsertImportedQuestionsBatch(qs);
+}
+
+export async function clearImportedBankLocal(onlyOfficialCb = false): Promise<void> {
+  await clearImportedQuestions(onlyOfficialCb);
 }
 
 export function addCustomVocabLocal(card: VocabCard): VocabCard {

@@ -119,6 +119,9 @@ class SessionCreate(BaseModel):
     only_missed: bool = False
     only_unseen: bool = False
     bookmarked: bool = False
+    official_cb_only: bool = False
+    time_pressure: float = 1.0
+    survival_lives: int | None = None
     limit: int = 15
     mock_scale: str = "compact"
 
@@ -130,6 +133,7 @@ class AnswerSubmit(BaseModel):
     eliminated: list[str] = Field(default_factory=list)
     flagged: bool = False
     mistake_reason: str = ""
+    self_graded_correct: bool | None = None
 
 
 class MistakeReviewReq(BaseModel):
@@ -554,10 +558,12 @@ def _select_module_mix(
     exclude_bluebook: bool,
     include_non_official: bool,
     limit: int,
+    sources: list[str] | None = None,
 ) -> list[dict[str, Any]]:
     pool = _select_questions(
         conn,
         section=section,
+        sources=sources,
         exclude_bluebook=exclude_bluebook,
         include_non_official=include_non_official,
         limit=500,
@@ -878,7 +884,13 @@ def create_session(req: SessionCreate) -> dict[str, Any]:
     ts = now_iso()
 
     with get_conn() as conn:
-        allow_non_off = _resolve_include_non_official(conn, req.include_non_official)
+        eff_sources = (
+            ["college_board_qb", "college_board_linear"]
+            if req.official_cb_only
+            else (req.sources or None)
+        )
+        allow_non_off = False if req.official_cb_only else _resolve_include_non_official(conn, req.include_non_official)
+        tp = max(0.5, min(1.5, float(req.time_pressure or 1.0)))
 
         if req.mode == "adaptive_mock":
             rw_per_mod = 27 if req.mock_scale == "full" else 10
@@ -890,7 +902,10 @@ def create_session(req: SessionCreate) -> dict[str, Any]:
                 exclude_bluebook=req.exclude_bluebook,
                 include_non_official=allow_non_off,
                 limit=rw_per_mod,
+                sources=eff_sources,
             )
+            if not rw_m1_qs:
+                raise HTTPException(status_code=400, detail="No questions available for R&W Module 1.")
             rw_m1_ids = [q["id"] for q in rw_m1_qs]
             cfg = {
                 "stage": "rw_m1",
@@ -899,11 +914,14 @@ def create_session(req: SessionCreate) -> dict[str, Any]:
                 "math_per_mod": math_per_mod,
                 "exclude_bluebook": req.exclude_bluebook,
                 "include_non_official": allow_non_off,
+                "official_cb_only": req.official_cb_only,
+                "sources": eff_sources or [],
+                "time_pressure": tp,
                 "stages": {"rw_m1": rw_m1_ids, "rw_m2": [], "math_m1": [], "math_m2": []},
                 "question_ids": rw_m1_ids,
                 "rw_m2_hard": None,
                 "math_m2_hard": None,
-                "time_limit_sec": (32 * 60) if req.mock_scale == "full" else (12 * 60),
+                "time_limit_sec": round(((32 * 60) if req.mock_scale == "full" else (12 * 60)) * tp),
             }
             title = req.title or ("Full Adaptive SAT Practice Test" if req.mock_scale == "full" else "Compact Adaptive SAT Test")
             total_q = len(rw_m1_ids)
@@ -919,6 +937,7 @@ def create_session(req: SessionCreate) -> dict[str, Any]:
                 exclude_bluebook=req.exclude_bluebook,
                 include_non_official=allow_non_off,
                 limit=want_cnt,
+                sources=eff_sources,
             )
             if not qs:
                 raise HTTPException(status_code=400, detail="No questions available for this module.")
@@ -936,20 +955,24 @@ def create_session(req: SessionCreate) -> dict[str, Any]:
                 "stage": req.mode,
                 "section": sec,
                 "question_ids": q_ids,
-                "time_limit_sec": time_sec,
+                "official_cb_only": req.official_cb_only,
+                "sources": eff_sources or [],
+                "time_pressure": tp,
+                "time_limit_sec": round(time_sec * tp),
             }
             title = req.title or f"{sec_label} {mod_label} ({len(q_ids)} Qs)"
             total_q = len(q_ids)
 
         else:
+            diffs = req.difficulties or (["Hard"] if req.mode == "gauntlet" else None)
             qs = _select_questions(
                 conn,
                 section=req.section,
                 domain_ids=req.domain_ids or None,
                 skills=req.skills or None,
                 archetype_codes=req.archetype_codes or None,
-                difficulties=req.difficulties or None,
-                sources=req.sources or None,
+                difficulties=diffs,
+                sources=eff_sources,
                 exclude_bluebook=req.exclude_bluebook,
                 include_non_official=allow_non_off,
                 only_missed=(req.only_missed or req.mode == "mistake_review"),
@@ -957,14 +980,15 @@ def create_session(req: SessionCreate) -> dict[str, Any]:
                 bookmarked=req.bookmarked,
                 limit=req.limit,
             )
-            if not qs and (req.only_missed or req.only_unseen):
+            if not qs and (req.only_missed or req.only_unseen) and not req.official_cb_only:
                 qs = _select_questions(
                     conn,
                     section=req.section,
                     domain_ids=req.domain_ids or None,
                     skills=req.skills or None,
                     archetype_codes=req.archetype_codes or None,
-                    difficulties=req.difficulties or None,
+                    difficulties=diffs,
+                    sources=eff_sources,
                     exclude_bluebook=req.exclude_bluebook,
                     include_non_official=allow_non_off,
                     limit=req.limit,
@@ -991,10 +1015,15 @@ def create_session(req: SessionCreate) -> dict[str, Any]:
                 title = "Custom Drill"
 
             time_per_q = 71 if req.section == "reading_writing" else 95
+            is_timed = req.mode in ("exam", "gauntlet") or tp < 1.0
             cfg = {
-                "stage": "single",
+                "stage": "gauntlet" if req.mode == "gauntlet" else "single",
                 "question_ids": q_ids,
-                "time_limit_sec": len(q_ids) * time_per_q if req.mode == "exam" else None,
+                "official_cb_only": req.official_cb_only,
+                "sources": eff_sources or [],
+                "time_pressure": tp,
+                "survival_lives": req.survival_lives,
+                "time_limit_sec": max(30, round(len(q_ids) * time_per_q * tp)) if is_timed else None,
             }
             total_q = len(q_ids)
 
@@ -1026,7 +1055,10 @@ def submit_answer(session_id: str, req: AnswerSubmit) -> dict[str, Any]:
             raise HTTPException(status_code=404, detail="Question not found")
         q = row_to_question(q_row)
 
-        is_ok = grade_question(q, req.user_answer) if req.user_answer.strip() else False
+        if req.self_graded_correct is not None:
+            is_ok = bool(req.self_graded_correct)
+        else:
+            is_ok = grade_question(q, req.user_answer) if req.user_answer.strip() else False
         existing_att = conn.execute(
             "SELECT id, is_correct FROM attempts WHERE session_id = ? AND question_id = ?",
             (session_id, req.question_id),
@@ -1145,6 +1177,7 @@ def advance_adaptive_module(session_id: str) -> dict[str, Any]:
         already_used = set(cfg.get("question_ids", []))
         excl_bb = bool(cfg.get("exclude_bluebook", True))
         allow_non_off = bool(cfg.get("include_non_official", False))
+        eff_sources: list[str] | None = cfg.get("sources") or None
         rw_per_mod = int(cfg.get("rw_per_mod", 10))
         math_per_mod = int(cfg.get("math_per_mod", 8))
         routing_message = ""
@@ -1169,6 +1202,7 @@ def advance_adaptive_module(session_id: str) -> dict[str, Any]:
                 conn,
                 section="reading_writing",
                 difficulties=diffs,
+                sources=eff_sources,
                 exclude_bluebook=excl_bb,
                 include_non_official=allow_non_off,
                 exclude_ids=already_used,
@@ -1178,6 +1212,7 @@ def advance_adaptive_module(session_id: str) -> dict[str, Any]:
                 extra = _select_questions(
                     conn,
                     section="reading_writing",
+                    sources=eff_sources,
                     exclude_bluebook=excl_bb,
                     include_non_official=allow_non_off,
                     exclude_ids=already_used | {q["id"] for q in next_qs},
@@ -1201,6 +1236,7 @@ def advance_adaptive_module(session_id: str) -> dict[str, Any]:
                 exclude_bluebook=excl_bb,
                 include_non_official=allow_non_off,
                 limit=math_per_mod,
+                sources=eff_sources,
             )
             # Ensure no repeats
             next_qs = [q for q in next_qs if q["id"] not in already_used]
@@ -1218,6 +1254,7 @@ def advance_adaptive_module(session_id: str) -> dict[str, Any]:
                 conn,
                 section="math",
                 difficulties=diffs,
+                sources=eff_sources,
                 exclude_bluebook=excl_bb,
                 include_non_official=allow_non_off,
                 exclude_ids=already_used,
@@ -1227,6 +1264,7 @@ def advance_adaptive_module(session_id: str) -> dict[str, Any]:
                 extra = _select_questions(
                     conn,
                     section="math",
+                    sources=eff_sources,
                     exclude_bluebook=excl_bb,
                     include_non_official=allow_non_off,
                     exclude_ids=already_used | {q["id"] for q in next_qs},

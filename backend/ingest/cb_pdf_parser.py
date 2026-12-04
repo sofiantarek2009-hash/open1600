@@ -93,7 +93,7 @@ def _parse_accepted_answers(raw_ans: str, question_type: str) -> tuple[str, list
     # Split multiple SPR accepted representations: "3/2, 1.5", "2 or -2", "0.666; 0.667; 2/3"
     # Protect thousands commas like "1,200" (comma followed directly by 3 digits with no space)
     protected = re.sub(r"(?<=\d),(?=\d{3}\b)", "__COMMA__", ans)
-    parts = re.split(r"\s*(?:,|;|\bor\b)\s*", protected, flags=re.IGNORECASE)
+    parts = re.split(r"\s*(?:,|;|\bor\b|\band\b)\s*", protected, flags=re.IGNORECASE)
     cleaned: list[str] = []
     for p in parts:
         token = p.replace("__COMMA__", ",").strip()
@@ -438,17 +438,32 @@ def _parse_question_bank(
         if not block:
             continue
 
-        # Split strictly above any inline Answer / Correct Answer marker so answers never leak into stem PNGs!
+        # Split strictly above any inline Answer / Correct Answer / Rationale marker so answers never leak into stem PNGs!
         split_idx = len(block)
         for j, ln in enumerate(block):
-            if INLINE_ANSWER_ID_RE.search(ln.text) or CORRECT_ANSWER_RE.match(ln.text):
+            if (
+                INLINE_ANSWER_ID_RE.search(ln.text)
+                or CORRECT_ANSWER_RE.match(ln.text)
+                or RATIONALE_MARKER_RE.match(ln.text)
+            ):
                 split_idx = j
                 break
 
         stem_block = block[:split_idx]
         ans_block = block[split_idx:]
 
-        header_text, content_lines, hdr_bottom = _extract_metadata_and_stem(stem_block)
+        q_marker_idx: int | None = None
+        for j in range(1, min(len(stem_block), 18)):
+            if stem_block[j].text.strip().lower() == "question":
+                q_marker_idx = j
+                break
+        if q_marker_idx is not None:
+            header_text = " ".join(h.text for h in stem_block[:q_marker_idx])
+            content_lines = stem_block[q_marker_idx + 1 :]
+            q_marker_ln = stem_block[q_marker_idx]
+            hdr_bottom = (q_marker_ln.page, q_marker_ln.y1 + 2.0)
+        else:
+            header_text, content_lines, hdr_bottom = _extract_metadata_and_stem(stem_block)
         content_text_list = [l.text for l in content_lines]
         passage, prompt, choices = _parse_choices_and_prompt(content_text_list)
 
@@ -490,6 +505,30 @@ def _parse_question_bank(
             if in_rat:
                 rationale_lines.append(ln.text)
         rationale = "\n".join(rationale_lines).strip() or trailing_info.get("rationale", "")
+
+        if not raw_ca and rationale:
+            if question_type == "mcq":
+                m_ch = re.search(r"\bChoice\s+([A-D])\s+is\s+correct\b", rationale, re.IGNORECASE)
+                if m_ch:
+                    raw_ca = m_ch.group(1).upper()
+            if not raw_ca:
+                m_note = re.search(
+                    r"Note\s+that\s+([^;!\n]{1,65}?)\s+(?:is\s+an\s+example|are\s+examples)\s+of\s+ways\s+to\s+enter\s+a\s+correct\s+answer",
+                    rationale.replace("\n", " "),
+                    re.IGNORECASE,
+                )
+                if m_note:
+                    raw_ca = m_note.group(1).strip()
+            if not raw_ca:
+                m_the = re.search(
+                    r"The\s+correct\s+answer\s+is\s+([A-D]\b|[+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+|/\d+)?|[+-]?\.\d+)(?!\d)",
+                    rationale,
+                    re.IGNORECASE,
+                )
+                if m_the:
+                    raw_ca = m_the.group(1).strip()
+            if raw_ca:
+                correct_answer, accepted_answers = _parse_accepted_answers(raw_ca, question_type)
 
         # Lossless visual crop STRICTLY over content_lines (starting right below metadata header, ending above answer marker!)
         crop_target = content_lines if content_lines else stem_block

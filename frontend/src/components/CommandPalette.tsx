@@ -54,6 +54,20 @@ export function CommandPalette({
       run: () => onStartDrill({ mode: "gauntlet", difficulties: ["Hard"], limit: 15, time_pressure: 0.85, title: "Hard 1600 Gauntlet" }),
     },
     {
+      id: "act_one_day",
+      group: "Quick Actions",
+      label: "Open Test Tomorrow (1-Day Official CB Mode)",
+      hint: "Upload CB PDFs first • Exclusive CB questions only",
+      run: () => onNavigate("one_day"),
+    },
+    {
+      id: "act_formula_sheet",
+      group: "Views",
+      label: "Open Official CB Math Formula Sheet",
+      hint: "Exact formulas given on SAT Bluebook test day",
+      run: () => onNavigate("formula_sheet"),
+    },
+    {
       id: "act_analytics",
       group: "Views",
       label: "Open Simple & Deep Analytics",

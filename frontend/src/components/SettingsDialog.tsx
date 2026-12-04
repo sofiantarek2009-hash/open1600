@@ -139,7 +139,7 @@ export function SettingsDialog({ open, onClose, dashboard, onUpdated, onNotify }
         <div className="grid-3" style={{ marginBottom: "12px" }}>
           <label style={{ fontSize: "0.84rem", fontWeight: 600 }}>
             Baseline Score
-            <input type="number" min={400} max={1600} step={10} className="input" value={baselineScore} onChange={(e) => setBaselineScore(Number(e.target.value))} />
+            <input type="number" min={0} max={1600} step={10} className="input" value={baselineScore} onChange={(e) => setBaselineScore(Number(e.target.value))} />
           </label>
           <label style={{ fontSize: "0.84rem", fontWeight: 600 }}>
             Target Score
@@ -148,6 +148,7 @@ export function SettingsDialog({ open, onClose, dashboard, onUpdated, onNotify }
           <label style={{ fontSize: "0.84rem", fontWeight: 600 }}>
             Study Horizon
             <select className="select" value={timeframeDays} onChange={(e) => setTimeframeDays(Number(e.target.value) as StudyTimeframe)}>
+              <option value={1}>1 Day (Test Tomorrow · Official CB Mode)</option>
               <option value={7}>7 Days (1600 Default)</option>
               <option value={14}>14 Days</option>
               <option value={21}>21 Days</option>
@@ -162,13 +163,13 @@ export function SettingsDialog({ open, onClose, dashboard, onUpdated, onNotify }
               <span>{d.name}</span>
               <select
                 className="select"
-                style={{ width: "105px" }}
+                style={{ width: "128px" }}
                 value={bars[d.id] ?? d.baseline_bars}
                 onChange={(e) => setBars((prev) => ({ ...prev, [d.id]: Number(e.target.value) }))}
               >
-                {[1, 2, 3, 4, 5, 6, 7].map((v) => (
+                {[0, 1, 2, 3, 4, 5, 6, 7].map((v) => (
                   <option key={v} value={v}>
-                    {v}/7 bars
+                    {v === 0 ? "0/7 (not set)" : `${v}/7 bars`}
                   </option>
                 ))}
               </select>

@@ -14,6 +14,7 @@ interface SevenDayPlanViewProps {
 }
 
 const TIMEFRAME_LABELS: Record<StudyTimeframe, { label: string; note: string }> = {
+  1: { label: "1 Day (Test Tomorrow · Official CB Only)", note: "Upload Official College Board PDFs first and drill strictly those items with Split-Screen Desmos." },
   7: { label: "7 Days (Default · 1600 Sprint)", note: "High-intensity 7-block sequence: ~2.5–3.5 hrs/block targeting your starting score → 1590+." },
   14: { label: "14 Days (2-Week Build)", note: "Spread each Phase across 2 days (~1.5 hrs/day) + extra timed Module 2 reps." },
   21: { label: "21 Days (3-Week Steady)", note: "Spread each Phase across 3 days (~60 min/day) with deeper mistake reviews." },
@@ -147,21 +148,35 @@ export function SevenDayPlanView({
           )}
         </div>
 
-        {/* Study Horizon Switcher (7 - 30 days, 7-day default) */}
+        {/* Study Horizon Switcher (1 - 30 days) */}
         <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center", marginTop: "14px", paddingTop: "12px", borderTop: "1px solid var(--border-subtle)" }}>
           <span style={{ fontSize: "0.8rem", fontWeight: 650 }}>Timeframe:</span>
-          {([7, 14, 21, 30] as StudyTimeframe[]).map((tf) => (
+          {([1, 7, 14, 21, 30] as StudyTimeframe[]).map((tf) => (
             <button
               key={tf}
               type="button"
               disabled={savingTf}
               className={`btn btn-sm ${timeframe === tf ? "btn-primary" : ""}`}
-              onClick={() => void changeTimeframe(tf)}
+              onClick={async () => {
+                await changeTimeframe(tf);
+                if (tf === 1) onNavigate("one_day");
+              }}
             >
-              {tf === 7 ? "7 Days (Default)" : `${tf} Days`}
+              {tf === 1 ? "1 Day (Test Tomorrow)" : tf === 7 ? "7 Days (Default)" : `${tf} Days`}
             </button>
           ))}
         </div>
+
+        {timeframe === 1 && (
+          <div style={{ marginTop: "12px", padding: "12px 14px", borderRadius: "var(--radius-sm)", background: "var(--cb-blue-soft)", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px" }}>
+            <span style={{ fontSize: "0.85rem", fontWeight: 600 }}>
+              1-Day Mode uses exclusively your uploaded Official College Board PDFs.
+            </span>
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => onNavigate("one_day")}>
+              Open Test Tomorrow (1-Day CB Mode) <ArrowRight size={13} />
+            </button>
+          </div>
+        )}
 
         {/* Phase Selector Strip */}
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(120px, 1fr))", gap: "8px", marginTop: "14px" }}>

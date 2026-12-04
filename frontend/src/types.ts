@@ -1,9 +1,22 @@
 export type SectionId = "reading_writing" | "math";
 export type AiProvider = "gemini" | "openai" | "anthropic";
 export type AiSkillPlatform = "gemini" | "claude" | "chatgpt";
-export type StudyTimeframe = 7 | 14 | 21 | 30;
+export type StudyTimeframe = 1 | 7 | 14 | 21 | 30;
 export type ConfidenceRating = "sure" | "fifty" | "guess";
 export type SolveMethod = "desmos" | "algebra" | "reading";
+
+export interface PdfPageSpan {
+  page: number;
+  y0: number;
+  y1: number;
+}
+
+export interface PdfQuestionRef {
+  pdf_key: string;
+  stem_spans: PdfPageSpan[];
+  rationale_spans: PdfPageSpan[];
+  has_vector_math?: boolean;
+}
 
 export interface Choice {
   label: string;
@@ -43,6 +56,7 @@ export interface Question {
   user_notes: string;
   gemini_notes: string;
   variant_verified?: boolean;
+  pdf_ref?: PdfQuestionRef;
 }
 
 export interface DomainArchetypeSummary {
@@ -217,6 +231,8 @@ export interface ActiveSession {
     time_limit_sec?: number | null;
     time_pressure?: number;
     survival_lives?: number | null;
+    sources?: string[];
+    official_cb_only?: boolean;
   };
   questions: Question[];
   attempts: Record<string, SessionAttempt>;
@@ -427,10 +443,12 @@ export type AppView =
   | "dashboard"
   | "analytics"
   | "plan"
+  | "one_day"
   | "test_hub"
   | "runner"
   | "guides"
   | "desmos"
+  | "formula_sheet"
   | "playbooks"
   | "library"
   | "mistakes"

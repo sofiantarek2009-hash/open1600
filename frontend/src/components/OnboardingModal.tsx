@@ -86,6 +86,7 @@ export function OnboardingModal({ open, dashboard, onComplete, onClose, onNotify
             value={timeframe}
             onChange={(e) => setTimeframe(Number(e.target.value) as StudyTimeframe)}
           >
+            <option value={1}>1 Day (Test Tomorrow · Official CB Mode)</option>
             <option value={7}>7 Days (Sprint to 1600 Default)</option>
             <option value={14}>14 Days (2-Week Push)</option>
             <option value={21}>21 Days (Balanced Build)</option>

@@ -1,0 +1,289 @@
+import { BookOpen, Calculator, Check, Copy, Eye, Lightbulb, Sparkles, Timer } from "lucide-react";
+import { useState } from "react";
+import { buildRichExplanation } from "../lib/explanationEnricher";
+import type { ArchetypeDef, DesmosTrick, Question } from "../types";
+import { MathText } from "./MathText";
+import { PdfCropCanvas } from "./PdfCropCanvas";
+
+interface ComprehensiveExplanationProps {
+  question: Question;
+  archetypes: ArchetypeDef[];
+  desmosTricks: DesmosTrick[];
+  isCorrect?: boolean;
+  timeSpentSec?: number;
+  acceptedAnswers?: string[];
+  correctAnswerOverride?: string;
+  rationaleOverride?: string;
+  trapAnalysisOverride?: Record<string, string>;
+  desmosTipOverride?: string;
+  desmosExpressionsOverride?: string[];
+  ruleTagOverride?: string;
+  compact?: boolean;
+  onOpenDesmos?: (expressions?: string[]) => void;
+  onAskAi?: () => void;
+}
+
+export function ComprehensiveExplanation({
+  question,
+  archetypes,
+  desmosTricks,
+  isCorrect,
+  timeSpentSec,
+  acceptedAnswers,
+  correctAnswerOverride,
+  rationaleOverride,
+  trapAnalysisOverride,
+  desmosTipOverride,
+  desmosExpressionsOverride,
+  ruleTagOverride,
+  compact = false,
+  onOpenDesmos,
+  onAskAi,
+}: ComprehensiveExplanationProps) {
+  const effectiveQ: Question = {
+    ...question,
+    correct_answer: correctAnswerOverride ?? question.correct_answer,
+    accepted_answers: acceptedAnswers ?? question.accepted_answers,
+    rationale: rationaleOverride ?? question.rationale,
+    trap_analysis:
+      trapAnalysisOverride && Object.keys(trapAnalysisOverride).length > 0
+        ? trapAnalysisOverride
+        : question.trap_analysis,
+    desmos_tip: desmosTipOverride || question.desmos_tip,
+    desmos_expressions:
+      desmosExpressionsOverride && desmosExpressionsOverride.length > 0
+        ? desmosExpressionsOverride
+        : question.desmos_expressions,
+    rule_tag: ruleTagOverride || question.rule_tag,
+  };
+
+  const rich = buildRichExplanation(effectiveQ, archetypes, desmosTricks, timeSpentSec);
+  const hasPdfRat = Boolean(question.pdf_ref && question.pdf_ref.rationale_spans.length > 0);
+  const [showPdfRat, setShowPdfRat] = useState(
+    Boolean(hasPdfRat && (question.pdf_ref?.has_vector_math || question.has_visual))
+  );
+  const [copiedExpr, setCopiedExpr] = useState<string | null>(null);
+
+  const copyExpr = async (expr: string) => {
+    try {
+      await navigator.clipboard.writeText(expr);
+      setCopiedExpr(expr);
+      setTimeout(() => setCopiedExpr(null), 1300);
+    } catch {
+      // ignore
+    }
+  };
+
+  const sprExtras =
+    effectiveQ.question_type === "spr" && effectiveQ.accepted_answers.length > 1
+      ? effectiveQ.accepted_answers.join(" or ")
+      : "";
+
+  const distractorEntries = Object.entries(rich.parsed.choiceBreakdowns).sort((a, b) =>
+    a[0].localeCompare(b[0])
+  );
+
+  return (
+    <div
+      className="card"
+      style={{
+        borderColor:
+          isCorrect === undefined
+            ? "var(--border-strong)"
+            : isCorrect
+            ? "var(--success)"
+            : "var(--danger)",
+        background:
+          isCorrect === undefined
+            ? "var(--bg-subtle)"
+            : isCorrect
+            ? "var(--success-bg)"
+            : "var(--danger-bg)",
+        display: "flex",
+        flexDirection: "column",
+        gap: "12px",
+      }}
+    >
+      {/* Header Banner */}
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+          <strong style={{ fontSize: "0.96rem" }}>
+            {isCorrect === undefined
+              ? `Official Answer: ${effectiveQ.correct_answer || "See Rationale"}`
+              : isCorrect
+              ? `Correct (${effectiveQ.correct_answer || "Confirmed"})`
+              : `Incorrect — Correct Answer: ${effectiveQ.correct_answer || "See Official Rationale"}`}
+          </strong>
+          {sprExtras && (
+            <span className="pill" style={{ fontSize: "0.75rem" }}>
+              Accepted: {sprExtras}
+            </span>
+          )}
+          {effectiveQ.rule_tag && <span className="pill">{effectiveQ.rule_tag}</span>}
+        </div>
+
+        <div style={{ display: "flex", gap: "6px", alignItems: "center", flexWrap: "wrap" }}>
+          {timeSpentSec !== undefined && timeSpentSec > 0 && (
+            <span className="pill tabular" style={{ fontSize: "0.74rem" }}>
+              <Timer size={12} /> {rich.pacingNote}
+            </span>
+          )}
+          {hasPdfRat && (
+            <button type="button" className="btn btn-sm" onClick={() => setShowPdfRat((v) => !v)}>
+              <Eye size={12} /> {showPdfRat ? "Hide Original PDF Solution" : "Show Original PDF Solution"}
+            </button>
+          )}
+          {onAskAi && (
+            <button type="button" className="btn btn-sm btn-ai" onClick={onAskAi}>
+              <Sparkles size={12} /> Ask AI Tutor
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Original Official PDF Rationale Render (keeps vector math fractions/radicals 100% legible) */}
+      {hasPdfRat && showPdfRat && question.pdf_ref && (
+        <PdfCropCanvas
+          pdfKey={question.pdf_ref.pdf_key}
+          spans={question.pdf_ref.rationale_spans}
+          caption="Official College Board PDF Solution"
+        />
+      )}
+
+      {question.rationale_image_path && (
+        <img
+          src={`/api/media/${encodeURIComponent(question.rationale_image_path)}`}
+          alt={`Rationale graphic for ${question.id}`}
+          style={{ maxWidth: "100%", borderRadius: "8px", border: "1px solid var(--border-subtle)" }}
+        />
+      )}
+
+      {/* Step-by-Step Explanation */}
+      {rich.parsed.correctExplanation && (
+        <div
+          className="card"
+          style={{
+            padding: "11px 13px",
+            background: "var(--bg-surface)",
+            borderColor: "var(--border-subtle)",
+          }}
+        >
+          <div style={{ fontSize: "0.78rem", fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.04em", color: "var(--text-secondary)", marginBottom: "6px" }}>
+            Step-by-Step Solution
+          </div>
+          <MathText text={rich.parsed.correctExplanation} />
+
+          {rich.parsed.alternateApproach && (
+            <div
+              style={{
+                marginTop: "10px",
+                padding: "9px 11px",
+                borderRadius: "var(--radius-sm)",
+                background: "var(--cb-blue-soft)",
+                fontSize: "0.86rem",
+              }}
+            >
+              <strong style={{ color: "var(--brand-primary)" }}>Alternate Approach: </strong>
+              <MathText text={rich.parsed.alternateApproach} />
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Why Every Other Choice Is Wrong */}
+      {distractorEntries.length > 0 && (
+        <div
+          className="card"
+          style={{
+            padding: "11px 13px",
+            background: "var(--bg-surface)",
+            borderColor: "var(--border-subtle)",
+          }}
+        >
+          <div style={{ fontSize: "0.78rem", fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.04em", color: "var(--text-secondary)", marginBottom: "6px" }}>
+            Why Other Choices Are Wrong
+          </div>
+          <div style={{ display: "flex", flexDirection: "column", gap: "6px", fontSize: "0.86rem" }}>
+            {distractorEntries.map(([lbl, why]) => (
+              <div key={lbl} style={{ paddingLeft: "10px", borderLeft: "2px solid var(--border-strong)" }}>
+                <MathText text={`**${lbl}:** ${why}`} />
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Desmos Walkthrough for Math */}
+      {question.section === "math" && (rich.desmosTip || rich.desmosExpressions.length > 0) && (
+        <div
+          className="card"
+          style={{
+            padding: "11px 13px",
+            background: "var(--bg-surface)",
+            borderColor: "var(--brand-primary)",
+          }}
+        >
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", flexWrap: "wrap", marginBottom: "6px" }}>
+            <strong style={{ fontSize: "0.86rem", color: "var(--brand-primary)", display: "inline-flex", alignItems: "center", gap: "6px" }}>
+              <Calculator size={14} /> How to Solve in Desmos
+            </strong>
+            {onOpenDesmos && (
+              <button type="button" className="btn btn-sm btn-primary" onClick={() => onOpenDesmos(rich.desmosExpressions)}>
+                <Calculator size={12} /> Open Split-Screen Desmos
+              </button>
+            )}
+          </div>
+          {rich.desmosTip && <MathText text={rich.desmosTip} />}
+          {rich.desmosExpressions.length > 0 && (
+            <div style={{ display: "flex", flexWrap: "wrap", gap: "6px", marginTop: "8px" }}>
+              {rich.desmosExpressions.map((expr, idx) => (
+                <button
+                  key={`${expr}-${idx}`}
+                  type="button"
+                  className="btn btn-sm"
+                  style={{ fontFamily: "monospace", fontSize: "0.76rem" }}
+                  onClick={() => void copyExpr(expr)}
+                >
+                  {copiedExpr === expr ? <Check size={12} /> : <Copy size={12} />} {copiedExpr === expr ? "Copied!" : expr}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Pattern, Reliable Method & Trap Takeaway */}
+      {!compact && rich.archetype && (
+        <div
+          className="card"
+          style={{
+            padding: "11px 13px",
+            background: "var(--bg-surface)",
+            borderColor: "var(--border-subtle)",
+            fontSize: "0.84rem",
+            display: "flex",
+            flexDirection: "column",
+            gap: "6px",
+          }}
+        >
+          <div style={{ fontWeight: 700, display: "flex", alignItems: "center", gap: "6px", color: "var(--text-primary)" }}>
+            <BookOpen size={14} color="var(--brand-primary)" />
+            Pattern Playbook: {rich.archetype.code} · {rich.archetype.name}
+          </div>
+          <div>
+            <strong>How to spot:</strong> <MathText text={rich.archetype.how_to_spot} />
+          </div>
+          <div>
+            <strong>Fastest method:</strong> <MathText text={rich.archetype.method} />
+          </div>
+          <div style={{ display: "flex", alignItems: "flex-start", gap: "6px", color: "var(--warning)" }}>
+            <Lightbulb size={14} style={{ flexShrink: 0, marginTop: "2px" }} />
+            <div>
+              <strong>Watch out for this trap:</strong> <MathText text={rich.archetype.main_trap} />
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

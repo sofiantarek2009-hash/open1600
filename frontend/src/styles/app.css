@@ -1028,6 +1028,38 @@ dialog[open]:where(:not([data-closing])) {
   overflow: hidden;
 }
 
+.runner-desmos-workspace {
+  display: grid;
+  gap: 16px;
+  align-items: start;
+}
+
+.desmos-split-panel {
+  position: sticky;
+  top: 14px;
+  height: calc(100vh - 110px);
+  min-height: 540px;
+  max-height: 820px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+@media (max-width: 980px) {
+  .runner-desmos-workspace {
+    grid-template-columns: 1fr !important;
+  }
+  .desmos-split-panel {
+    position: static;
+    height: 480px;
+    min-height: 440px;
+  }
+}
+
 .desmos-iframe {
   width: 100%;
   flex: 1;

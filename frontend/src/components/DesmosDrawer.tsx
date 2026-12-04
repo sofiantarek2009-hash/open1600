@@ -1,10 +1,14 @@
-import { Copy, ExternalLink, Minus, Plus, X } from "lucide-react";
+import { Columns2, Copy, ExternalLink, Minus, PictureInPicture2, Plus, X } from "lucide-react";
 import { useState } from "react";
 
 interface DesmosDrawerProps {
   open: boolean;
   onClose: () => void;
   expressions?: string[];
+  layout?: "split" | "floating";
+  onToggleLayout?: () => void;
+  splitWidthPct?: number;
+  onChangeSplitWidth?: (pct: number) => void;
 }
 
 const SIZES = [
@@ -19,7 +23,15 @@ const DEFAULT_SHORTCUTS = [
   "mean([a, b, c])",
 ];
 
-export function DesmosDrawer({ open, onClose, expressions }: DesmosDrawerProps) {
+export function DesmosDrawer({
+  open,
+  onClose,
+  expressions,
+  layout = "floating",
+  onToggleLayout,
+  splitWidthPct = 48,
+  onChangeSplitWidth,
+}: DesmosDrawerProps) {
   const [size, setSize] = useState(1);
   const [mode, setMode] = useState<"calculator" | "scientific">("calculator");
   const [copiedIdx, setCopiedIdx] = useState<number | null>(null);
@@ -27,6 +39,7 @@ export function DesmosDrawer({ open, onClose, expressions }: DesmosDrawerProps) 
   if (!open) return null;
 
   const chips = expressions && expressions.length > 0 ? expressions : DEFAULT_SHORTCUTS;
+  const isSplit = layout === "split";
 
   const copyExpr = async (expr: string, idx: number) => {
     try {
@@ -40,33 +53,99 @@ export function DesmosDrawer({ open, onClose, expressions }: DesmosDrawerProps) 
 
   return (
     <aside
-      className="desmos-floating"
+      className={isSplit ? "desmos-split-panel" : "desmos-floating"}
       aria-label={mode === "calculator" ? "Desmos Graphing Calculator" : "Desmos Scientific Calculator"}
-      style={{ width: SIZES[size].w, height: SIZES[size].h }}
+      style={isSplit ? undefined : { width: SIZES[size].w, height: SIZES[size].h }}
     >
       <div
         style={{
           display: "flex",
           alignItems: "center",
           justifyContent: "space-between",
-          padding: "8px 12px",
+          padding: "8px 10px",
           borderBottom: "1px solid var(--border-subtle)",
           background: "var(--bg-subtle)",
-          gap: "8px",
+          gap: "6px",
+          flexWrap: "wrap",
         }}
       >
-        <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
           <div role="group" aria-label="Calculator type" style={{ display: "flex", gap: "4px" }}>
-            <button type="button" className={`btn btn-sm ${mode === "calculator" ? "btn-primary" : ""}`} aria-pressed={mode === "calculator"} onClick={() => setMode("calculator")}>
+            <button
+              type="button"
+              className={`btn btn-sm ${mode === "calculator" ? "btn-primary" : ""}`}
+              aria-pressed={mode === "calculator"}
+              onClick={() => setMode("calculator")}
+            >
               Graphing
             </button>
-            <button type="button" className={`btn btn-sm ${mode === "scientific" ? "btn-primary" : ""}`} aria-pressed={mode === "scientific"} onClick={() => setMode("scientific")}>
+            <button
+              type="button"
+              className={`btn btn-sm ${mode === "scientific" ? "btn-primary" : ""}`}
+              aria-pressed={mode === "scientific"}
+              onClick={() => setMode("scientific")}
+            >
               Scientific
             </button>
           </div>
-          {mode === "calculator" && <span className="pill pill-blue">Wrench → Degrees for trig</span>}
+          {mode === "calculator" && <span className="pill pill-blue">Wrench → Degrees</span>}
         </div>
-        <div style={{ display: "flex", alignItems: "center", gap: "4px" }}>
+
+        <div style={{ display: "flex", alignItems: "center", gap: "4px", flexWrap: "wrap" }}>
+          {isSplit && onChangeSplitWidth ? (
+            <div role="group" aria-label="Split width" style={{ display: "flex", gap: "3px" }}>
+              {[40, 48, 58].map((pct) => (
+                <button
+                  key={pct}
+                  type="button"
+                  className={`btn btn-sm ${splitWidthPct === pct ? "btn-primary" : ""}`}
+                  onClick={() => onChangeSplitWidth(pct)}
+                  title={`Resize Desmos to ${pct}% width`}
+                >
+                  {pct}%
+                </button>
+              ))}
+            </div>
+          ) : (
+            <>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => setSize((v) => Math.max(0, v - 1))}
+                disabled={size === 0}
+                title="Make calculator smaller"
+                aria-label="Make calculator smaller"
+              >
+                <Minus size={13} />
+              </button>
+              <span style={{ fontSize: "0.72rem", color: "var(--text-secondary)", minWidth: "44px", textAlign: "center" }}>
+                {SIZES[size].label}
+              </span>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => setSize((v) => Math.min(SIZES.length - 1, v + 1))}
+                disabled={size === SIZES.length - 1}
+                title="Make calculator larger"
+                aria-label="Make calculator larger"
+              >
+                <Plus size={13} />
+              </button>
+            </>
+          )}
+
+          {onToggleLayout && (
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={onToggleLayout}
+              title={isSplit ? "Pop out as floating window" : "Dock side-by-side in split screen"}
+            >
+              {isSplit ? <PictureInPicture2 size={13} /> : <Columns2 size={13} />}
+              {isSplit ? "Float" : "Split"}
+            </button>
+          )}
+
           <a
             href="https://www.desmos.com/testing/cb-digital-sat/graphing"
             target="_blank"
@@ -74,29 +153,9 @@ export function DesmosDrawer({ open, onClose, expressions }: DesmosDrawerProps) 
             className="btn btn-sm"
             title="Open official College Board test-mode Desmos in new tab"
           >
-            SAT Mode <ExternalLink size={13} />
+            SAT Mode <ExternalLink size={12} />
           </a>
-          <button
-            type="button"
-            className="btn btn-sm"
-            onClick={() => setSize((v) => Math.max(0, v - 1))}
-            disabled={size === 0}
-            title="Make calculator smaller"
-            aria-label="Make calculator smaller"
-          >
-            <Minus size={13} />
-          </button>
-          <span style={{ fontSize: "0.72rem", color: "var(--text-secondary)", minWidth: "44px", textAlign: "center" }}>{SIZES[size].label}</span>
-          <button
-            type="button"
-            className="btn btn-sm"
-            onClick={() => setSize((v) => Math.min(SIZES.length - 1, v + 1))}
-            disabled={size === SIZES.length - 1}
-            title="Make calculator larger"
-            aria-label="Make calculator larger"
-          >
-            <Plus size={13} />
-          </button>
+
           <button type="button" className="btn btn-sm" onClick={onClose} aria-label="Close Desmos Calculator">
             <X size={14} />
           </button>

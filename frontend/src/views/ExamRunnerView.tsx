@@ -23,15 +23,20 @@ import {
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
 import { AiTutorDrawer } from "../components/AiTutorDrawer";
+import { ComprehensiveExplanation } from "../components/ComprehensiveExplanation";
 import { DesmosDrawer } from "../components/DesmosDrawer";
 import { GeminiActionMenu } from "../components/GeminiActionMenu";
 import { MathText } from "../components/MathText";
 import { ModalDialog } from "../components/ModalDialog";
+import { OfficialFormulaSheet } from "../components/OfficialFormulaSheet";
+import { PdfCropCanvas } from "../components/PdfCropCanvas";
 import { notifyExtensionActiveQuestion, sendPromptToGeminiWeb } from "../lib/geminiBridge";
-import type { ActiveSession, ConfidenceRating, Question, SolveMethod } from "../types";
+import type { ActiveSession, ArchetypeDef, ConfidenceRating, DesmosTrick, Question, SolveMethod } from "../types";
 
 interface ExamRunnerViewProps {
   session: ActiveSession;
+  archetypes?: ArchetypeDef[];
+  desmosTricks?: DesmosTrick[];
   focusMode: boolean;
   onToggleFocusMode: () => void;
   onSessionUpdate: (s: ActiveSession) => void;
@@ -52,6 +57,8 @@ const TIMED_MODES = new Set(["exam", "adaptive_mock", "module_1", "module_2_hard
 
 export function ExamRunnerView({
   session,
+  archetypes = [],
+  desmosTricks = [],
   focusMode,
   onToggleFocusMode,
   onSessionUpdate,
@@ -68,6 +75,9 @@ export function ExamRunnerView({
   const [flagged, setFlagged] = useState(false);
 
   const [showDesmos, setShowDesmos] = useState(false);
+  const [desmosLayout, setDesmosLayout] = useState<"split" | "floating">("split");
+  const [splitWidthPct, setSplitWidthPct] = useState(48);
+  const [customDesmosExprs, setCustomDesmosExprs] = useState<string[] | null>(null);
   const [showAiDrawer, setShowAiDrawer] = useState(false);
   const [aiDrawerMode, setAiDrawerMode] = useState<"hint" | "explain" | "variant">("hint");
   const [showScratchpad, setShowScratchpad] = useState(false);
@@ -82,6 +92,7 @@ export function ExamRunnerView({
   const [requeuedIds, setRequeuedIds] = useState<Record<string, boolean>>({});
   const [highlightsByQ, setHighlightsByQ] = useState<Record<string, string[]>>({});
   const [showPdfCrop, setShowPdfCrop] = useState(false);
+  const [showSelfGradeSolution, setShowSelfGradeSolution] = useState(false);
   const [notesDraft, setNotesDraft] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [feedbackMap, setFeedbackMap] = useState<
@@ -125,7 +136,14 @@ export function ExamRunnerView({
     setSolveMethod(existing?.solve_method);
     setEliminated(existing?.eliminated || []);
     setFlagged(existing?.flagged || false);
-    setShowPdfCrop(Boolean(q.has_visual && q.image_path));
+    setShowPdfCrop(
+      Boolean(
+        (q.has_visual && q.image_path) ||
+          (q.pdf_ref && q.pdf_ref.stem_spans.length > 0 && (q.pdf_ref.has_vector_math || q.has_visual))
+      )
+    );
+    setCustomDesmosExprs(null);
+    setShowSelfGradeSolution(false);
     setNotesDraft(q.user_notes || "");
     setQuestionSec(0);
   }, [q?.id, idx, session.id]);
@@ -169,7 +187,12 @@ export function ExamRunnerView({
         : null));
 
   const persistAttempt = useCallback(
-    async (ansOverride?: string, flagOverride?: boolean, elimOverride?: string[]) => {
+    async (
+      ansOverride?: string,
+      flagOverride?: boolean,
+      elimOverride?: string[],
+      selfGradedCorrect?: boolean
+    ) => {
       if (!q) return;
       const ans = ansOverride !== undefined ? ansOverride : draftAnswer;
       const flg = flagOverride !== undefined ? flagOverride : flagged;
@@ -187,6 +210,7 @@ export function ExamRunnerView({
           flagged: flg,
           confidence,
           solve_method: chosenMethod,
+          ...(typeof selfGradedCorrect === "boolean" ? { self_graded_correct: selfGradedCorrect } : {}),
         });
 
         const updatedAttempts = {
@@ -443,6 +467,9 @@ export function ExamRunnerView({
 
   const hasSplitPassage = q.section === "reading_writing" || Boolean(q.passage);
   const currentHighlights = highlightsByQ[q.id] || [];
+  const isSplitDesmosActive = showDesmos && desmosLayout === "split";
+  const hasPdfStem = Boolean(q.pdf_ref && q.pdf_ref.stem_spans.length > 0);
+  const hideRedundantPromptText = Boolean(hasPdfStem && showPdfCrop && q.pdf_ref?.has_vector_math);
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
@@ -557,7 +584,21 @@ export function ExamRunnerView({
         </div>
       )}
 
-      <div className={hasSplitPassage ? "runner-split" : "runner-single"}>
+      <div
+        className={isSplitDesmosActive ? "runner-desmos-workspace" : hasSplitPassage ? "runner-split" : "runner-single"}
+        style={
+          isSplitDesmosActive
+            ? { gridTemplateColumns: `minmax(0, ${100 - splitWidthPct}%) minmax(340px, ${splitWidthPct}%)` }
+            : undefined
+        }
+      >
+        <div
+          style={
+            isSplitDesmosActive
+              ? { display: "flex", flexDirection: "column", gap: "14px", minWidth: 0 }
+              : { display: "contents" }
+          }
+        >
         {hasSplitPassage && (
           <section className="card" style={{ minHeight: "260px" }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "6px", marginBottom: "10px" }}>
@@ -609,6 +650,31 @@ export function ExamRunnerView({
             </div>
           </div>
 
+          {hasPdfStem && q.pdf_ref && (
+            <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+              {showPdfCrop ? (
+                <>
+                  <PdfCropCanvas
+                    pdfKey={q.pdf_ref.pdf_key}
+                    spans={q.pdf_ref.stem_spans}
+                    caption="Official College Board Question (equations & figures preserved)"
+                  />
+                  <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
+                    <button type="button" className="btn btn-sm" onClick={() => setShowPdfCrop(false)}>
+                      Switch to Text Only
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <div>
+                  <button type="button" className="btn btn-sm" onClick={() => setShowPdfCrop(true)}>
+                    Show Original PDF View
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
           {q.image_path && (
             <div>
               {q.has_visual && showPdfCrop ? (
@@ -630,9 +696,11 @@ export function ExamRunnerView({
             </div>
           )}
 
-          <div style={{ fontSize: "1rem", fontWeight: 540 }}>
-            <MathText text={q.prompt} />
-          </div>
+          {!hideRedundantPromptText && (
+            <div style={{ fontSize: "1rem", fontWeight: 540 }}>
+              <MathText text={q.prompt} />
+            </div>
+          )}
 
           {q.question_type === "mcq" ? (
             <div>
@@ -749,16 +817,21 @@ export function ExamRunnerView({
           {/* Check / Navigation */}
           <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: "10px", alignItems: "center" }}>
             <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
-              {isPractice && !isCompleted && (
+              {isPractice && !isCompleted && q.question_type === "spr" && !q.correct_answer ? (
+                !currentFeedback && (
+                  <button type="button" className="btn btn-primary" onClick={() => setShowSelfGradeSolution((v) => !v)}>
+                    <Eye size={15} /> {showSelfGradeSolution ? "Hide Official Solution" : "Reveal Official Solution & Self-Grade"}
+                  </button>
+                )
+              ) : isPractice && !isCompleted ? (
                 <button type="button" className="btn btn-primary" disabled={submitting || !draftAnswer.trim()} onClick={() => void persistAttempt()}>
                   <Check size={15} /> Check Answer
                 </button>
-              )}
-              {!isPractice && !isCompleted && (
+              ) : !isCompleted ? (
                 <button type="button" className="btn" disabled={submitting || !draftAnswer.trim()} onClick={() => void persistAttempt()}>
                   Save Answer
                 </button>
-              )}
+              ) : null}
             </div>
 
             <div style={{ display: "flex", gap: "8px" }}>
@@ -800,60 +873,53 @@ export function ExamRunnerView({
             />
           </div>
 
-          {/* Instant Feedback & Full Explanation */}
-          {currentFeedback && (
-            <div
-              className="card"
-              style={{
-                borderColor: currentFeedback.is_correct ? "var(--success)" : "var(--danger)",
-                background: currentFeedback.is_correct ? "var(--success-bg)" : "var(--danger-bg)",
-              }}
-            >
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px", marginBottom: "8px" }}>
-                <strong>
-                  {currentFeedback.is_correct ? "Correct" : `Incorrect — Correct Answer: ${currentFeedback.correct_answer}`}
-                </strong>
-                {currentFeedback.rule_tag && <span className="pill">{currentFeedback.rule_tag}</span>}
+          {showSelfGradeSolution && !currentFeedback && q.question_type === "spr" && !q.correct_answer && (
+            <div className="card" style={{ borderColor: "var(--brand-primary)", background: "var(--bg-subtle)", display: "flex", flexDirection: "column", gap: "10px" }}>
+              <strong>Compare With Official College Board Solution</strong>
+              {q.pdf_ref && q.pdf_ref.rationale_spans.length > 0 ? (
+                <PdfCropCanvas pdfKey={q.pdf_ref.pdf_key} spans={q.pdf_ref.rationale_spans} caption="Official PDF Solution" />
+              ) : (
+                <MathText text={q.rationale} />
+              )}
+              <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+                <button type="button" className="btn btn-primary btn-sm" onClick={() => void persistAttempt(draftAnswer || "(self-checked)", flagged, eliminated, true)}>
+                  <Check size={13} /> I Got It Right
+                </button>
+                <button type="button" className="btn btn-danger btn-sm" onClick={() => void persistAttempt(draftAnswer || "(self-checked)", flagged, eliminated, false)}>
+                  I Missed It
+                </button>
               </div>
+            </div>
+          )}
 
-              {currentFeedback.rationale && <MathText text={currentFeedback.rationale} />}
-
-              {(currentFeedback.desmos_tip || currentFeedback.desmos_expressions.length > 0) && (
-                <div className="card" style={{ marginTop: "10px", padding: "11px 13px" }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", marginBottom: "6px" }}>
-                    <strong style={{ fontSize: "0.84rem", color: "var(--brand-primary)" }}>How to Solve in Desmos</strong>
-                    <button type="button" className="btn btn-sm" onClick={() => setShowDesmos(true)}>
-                      <Calculator size={12} /> Open Calculator
-                    </button>
-                  </div>
-                  {currentFeedback.desmos_tip && <MathText text={currentFeedback.desmos_tip} />}
-                  {currentFeedback.desmos_expressions.length > 0 && (
-                    <div style={{ display: "flex", flexWrap: "wrap", gap: "6px", marginTop: "8px" }}>
-                      {currentFeedback.desmos_expressions.map((expr, ei) => (
-                        <code key={ei} style={{ padding: "3px 7px", background: "var(--bg-subtle)", borderRadius: "4px", fontSize: "0.78rem" }}>
-                          {expr}
-                        </code>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {Object.keys(currentFeedback.trap_analysis || {}).length > 0 && (
-                <div style={{ marginTop: "10px", fontSize: "0.85rem" }}>
-                  <strong>Why Other Choices Are Wrong:</strong>
-                  <div style={{ marginTop: "4px", display: "flex", flexDirection: "column", gap: "4px" }}>
-                    {Object.entries(currentFeedback.trap_analysis).map(([lbl, why]) => (
-                      <div key={lbl} style={{ paddingLeft: "10px", borderLeft: "2px solid var(--border-strong)" }}>
-                        <MathText text={`**${lbl}:** ${why}`} />
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
+          {/* Comprehensive Feedback & Full Explanation */}
+          {currentFeedback && (
+            <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+              <ComprehensiveExplanation
+                question={q}
+                archetypes={archetypes}
+                desmosTricks={desmosTricks}
+                isCorrect={currentFeedback.is_correct}
+                timeSpentSec={session.attempts[q.id]?.time_spent_sec}
+                correctAnswerOverride={currentFeedback.correct_answer}
+                acceptedAnswers={currentFeedback.accepted_answers}
+                rationaleOverride={currentFeedback.rationale}
+                trapAnalysisOverride={currentFeedback.trap_analysis}
+                desmosTipOverride={currentFeedback.desmos_tip}
+                desmosExpressionsOverride={currentFeedback.desmos_expressions}
+                ruleTagOverride={currentFeedback.rule_tag}
+                onOpenDesmos={(exprs) => {
+                  if (exprs && exprs.length > 0) setCustomDesmosExprs(exprs);
+                  setShowDesmos(true);
+                }}
+                onAskAi={() => {
+                  setAiDrawerMode("explain");
+                  setShowAiDrawer(true);
+                }}
+              />
 
               {!currentFeedback.is_correct && (
-                <div style={{ marginTop: "12px", display: "flex", flexWrap: "wrap", gap: "6px", alignItems: "center" }}>
+                <div className="card" style={{ padding: "10px 12px", display: "flex", flexWrap: "wrap", gap: "6px", alignItems: "center" }}>
                   <span style={{ fontSize: "0.8rem", fontWeight: 650 }}>Reason missed:</span>
                   {MISTAKE_REASONS.map(([code, label]) => (
                     <button key={code} type="button" className="btn btn-sm" onClick={() => void tagMistakeReason(code)}>
@@ -863,7 +929,7 @@ export function ExamRunnerView({
                 </div>
               )}
 
-              <div style={{ marginTop: "12px", display: "flex", gap: "8px" }}>
+              <div style={{ display: "flex", gap: "8px" }}>
                 <input type="text" className="input" placeholder="Personal note..." value={notesDraft} onChange={(e) => setNotesDraft(e.target.value)} />
                 <button type="button" className="btn btn-sm" onClick={() => void saveNotes()}>
                   Save Note
@@ -872,9 +938,30 @@ export function ExamRunnerView({
             </div>
           )}
         </section>
+        </div>
+
+        {isSplitDesmosActive && (
+          <DesmosDrawer
+            open={showDesmos}
+            onClose={() => setShowDesmos(false)}
+            expressions={customDesmosExprs || q.desmos_expressions}
+            layout="split"
+            onToggleLayout={() => setDesmosLayout("floating")}
+            splitWidthPct={splitWidthPct}
+            onChangeSplitWidth={setSplitWidthPct}
+          />
+        )}
       </div>
 
-      <DesmosDrawer open={showDesmos} onClose={() => setShowDesmos(false)} expressions={q.desmos_expressions} />
+      {!isSplitDesmosActive && (
+        <DesmosDrawer
+          open={showDesmos}
+          onClose={() => setShowDesmos(false)}
+          expressions={customDesmosExprs || q.desmos_expressions}
+          layout="floating"
+          onToggleLayout={() => setDesmosLayout("split")}
+        />
+      )}
 
       <AiTutorDrawer
         open={showAiDrawer}
@@ -886,19 +973,8 @@ export function ExamRunnerView({
         onNotify={onNotify}
       />
 
-      <ModalDialog open={showRefSheet} onClose={() => setShowRefSheet(false)} title="SAT Math Reference Sheet">
-        <MathText
-          text={`**Given on the Test:**
-- Circle: $A = \\pi r^2$, $C = 2\\pi r$, $360^\\circ = 2\\pi\\text{ rad}$
-- Rectangle: $A = lw$ • Triangle: $A = \\frac{1}{2}bh$
-- Pythagorean Theorem: $c^2 = a^2 + b^2$
-- Special Right Triangles: $30^\\circ\\text{-}60^\\circ\\text{-}90^\\circ$ ($x, x\\sqrt{3}, 2x$) and $45^\\circ\\text{-}45^\\circ\\text{-}90^\\circ$ ($s, s, s\\sqrt{2}$)
-- Solids: $V_{\\text{box}} = lwh$, $V_{\\text{cyl}} = \\pi r^2 h$, $V_{\\text{sphere}} = \\frac{4}{3}\\pi r^3$, $V_{\\text{cone}} = \\frac{1}{3}\\pi r^2 h$, $V_{\\text{pyramid}} = \\frac{1}{3}lwh$
-
-**Not on the Sheet (Must Know):**
-- Vertex $x = -\\frac{b}{2a}$ • Discriminant $\\Delta = b^2 - 4ac$ • Sum of roots $= -\\frac{b}{a}$
-- Circle: $(x - h)^2 + (y - k)^2 = r^2$ • $\\sin(x^\\circ) = \\cos(90^\\circ - x^\\circ)$`}
-        />
+      <ModalDialog open={showRefSheet} onClose={() => setShowRefSheet(false)} title="Official SAT Math Reference Sheet" width="min(95vw, 860px)">
+        <OfficialFormulaSheet compact />
       </ModalDialog>
 
       <ModalDialog open={showNavigator} onClose={() => setShowNavigator(false)} title="Question Navigator">

@@ -1,16 +1,21 @@
-import { Bookmark, CheckCircle2, Copy, FileText, FolderSearch, Image as ImageIcon, Play, Search, ShieldCheck, Upload, Wand2 } from "lucide-react";
+import { Bookmark, CheckCircle2, Copy, FileText, FolderSearch, Image as ImageIcon, Play, Search, ShieldCheck, Trash2, Upload, Wand2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api } from "../api";
+import { ComprehensiveExplanation } from "../components/ComprehensiveExplanation";
 import { GeminiActionMenu } from "../components/GeminiActionMenu";
 import { MathText } from "../components/MathText";
 import { ModalDialog } from "../components/ModalDialog";
+import { PdfCropCanvas } from "../components/PdfCropCanvas";
+import { isJsonlFile } from "../engine/browserJsonlParser";
+import type { PdfParseProgress } from "../engine/browserPdfParser";
 import { isVaultUnlocked } from "../lib/keyVault";
 import { buildVariantPrompt, generateVerifiedVariant } from "../lib/variantEngine";
-import type { ArchetypeDef, DashboardData, Question } from "../types";
+import type { ArchetypeDef, DashboardData, DesmosTrick, Question } from "../types";
 
 interface ImportLibraryViewProps {
   dashboard: DashboardData;
   archetypes: ArchetypeDef[];
+  desmosTricks?: DesmosTrick[];
   onStartDrill: (opts: Record<string, unknown>) => void;
   onBankUpdated: () => void;
   onDashboardUpdated: (d: DashboardData) => void;
@@ -20,6 +25,7 @@ interface ImportLibraryViewProps {
 export function ImportLibraryView({
   dashboard,
   archetypes,
+  desmosTricks = [],
   onStartDrill,
   onBankUpdated,
   onDashboardUpdated,
@@ -35,7 +41,9 @@ export function ImportLibraryView({
   const [onlyVisual, setOnlyVisual] = useState(false);
   const [excludeBluebook, setExcludeBluebook] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [parseProgress, setParseProgress] = useState<PdfParseProgress | null>(null);
   const [importResult, setImportResult] = useState<string>("");
+  const [importWarnings, setImportWarnings] = useState<string[]>([]);
   const [selectedQ, setSelectedQ] = useState<Question | null>(null);
   const [variantPreview, setVariantPreview] = useState<{ q: Question; checks: string[] } | null>(null);
   const [generatingVariant, setGeneratingVariant] = useState(false);
@@ -87,11 +95,14 @@ export function ImportLibraryView({
   const handleFiles = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
     setUploading(true);
+    setImportWarnings([]);
+    setParseProgress(null);
     try {
-      const pdfs: File[] = [];
+      const pdfOrJsonl: File[] = [];
       const textFiles: File[] = [];
       for (const f of Array.from(files)) {
-        if (f.name.toLowerCase().endsWith(".pdf")) pdfs.push(f);
+        const lower = f.name.toLowerCase();
+        if (lower.endsWith(".pdf") || isJsonlFile(lower)) pdfOrJsonl.push(f);
         else textFiles.push(f);
       }
 
@@ -99,13 +110,22 @@ export function ImportLibraryView({
       let updated = 0;
       let skipped = 0;
       const messages: string[] = [];
+      const allWarnings: string[] = [];
 
-      if (pdfs.length > 0) {
-        const res = await api.uploadPdfs(pdfs);
+      if (pdfOrJsonl.length > 0) {
+        const res = await api.uploadPdfs(pdfOrJsonl, (info) => setParseProgress(info));
         added += res.total_added;
         updated += res.total_updated;
         skipped += res.total_skipped;
-        messages.push(`PDFs processed: ${res.files_processed}`);
+        messages.push(`Files processed: ${res.files_processed}`);
+        for (const r of res.reports) {
+          const w = r.warnings;
+          if (Array.isArray(w)) {
+            for (const msg of w) {
+              if (typeof msg === "string" && msg.trim()) allWarnings.push(msg);
+            }
+          }
+        }
       }
       for (const tf of textFiles) {
         const raw = await tf.text();
@@ -122,15 +142,29 @@ export function ImportLibraryView({
         messages.push(`${tf.name}: +${res.added}`);
       }
 
-      setImportResult(`Added ${added} • Updated ${updated} • Skipped ${skipped} (${messages.join(", ")})`);
-      onNotify(`Imported ${added} new question(s).`);
+      setImportResult(`Added ${added.toLocaleString()} • Updated ${updated.toLocaleString()} • Skipped ${skipped} (${messages.join(", ")})`);
+      setImportWarnings(allWarnings);
+      onNotify(`Imported ${added.toLocaleString()} new question(s)${updated ? `, updated ${updated}` : ""}.`);
       onBankUpdated();
       await loadQuestions();
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : "Upload failed");
+      const msg = err instanceof Error ? err.message : "Upload failed";
+      setImportResult(`Error: ${msg}`);
+      onNotify(msg);
     } finally {
       setUploading(false);
+      setParseProgress(null);
     }
+  };
+
+  const handleClearImportedCb = async () => {
+    const d = await api.clearImportedCbBank();
+    onDashboardUpdated(d);
+    onBankUpdated();
+    setImportResult("Cleared imported College Board questions from this browser.");
+    setImportWarnings([]);
+    await loadQuestions();
+    onNotify("Cleared imported College Board questions.");
   };
 
   const handleScanFolder = async () => {
@@ -254,9 +288,9 @@ export function ImportLibraryView({
         </div>
       </section>
 
-      <details className="card">
+      <details className="card" open={dashboard.bank_summary.official_cb_imported === 0 || uploading}>
         <summary style={{ cursor: "pointer", fontWeight: 700, fontSize: "0.96rem", listStylePosition: "inside" }}>
-          Optional: Import Your Own Official College Board PDFs, CSV, or AI JSON ({dashboard.bank_summary.official_cb_imported} imported so far)
+          Import Your Own Official College Board PDFs, JSONL/GZ, CSV, or AI JSON ({dashboard.bank_summary.official_cb_imported} imported so far)
         </summary>
         <section className="grid-2" style={{ marginTop: "14px" }}>
           <div
@@ -269,7 +303,7 @@ export function ImportLibraryView({
               justifyContent: "center",
               textAlign: "center",
               gap: "10px",
-              minHeight: "180px",
+              minHeight: "190px",
             }}
             onDragOver={(e) => e.preventDefault()}
             onDrop={(e) => {
@@ -279,25 +313,67 @@ export function ImportLibraryView({
           >
             <Upload size={26} color="var(--brand-primary)" />
             <div>
-              <strong>Drop College Board PDFs (or JSON / CSV) here</strong>
+              <strong>Drop College Board PDFs (or .jsonl / .jsonl.gz / .json / .csv) here</strong>
               <p style={{ margin: "4px 0 0", fontSize: "0.82rem", color: "var(--text-secondary)" }}>
-                Works directly in browser (Vercel &amp; Local): extracts IDs, domains, skills, archetypes, choices, and rationales.
+                Runs 100% locally in your browser (IndexedDB): extracts all questions, domains, choices, answers, rationales, and renders crisp Math equations straight from PDFs.
               </p>
             </div>
-            <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+            <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", justifyContent: "center" }}>
               <label className="btn btn-primary" style={{ cursor: "pointer" }}>
-                {uploading ? "Processing..." : "Select PDF / JSON / CSV Files"}
-                <input type="file" multiple accept=".pdf,.json,.csv,.jsonl,.gz" className="visually-hidden" onChange={(e) => void handleFiles(e.target.files)} />
+                {uploading ? "Importing..." : "Select PDF / JSONL / JSON / CSV"}
+                <input
+                  type="file"
+                  multiple
+                  accept=".pdf,.json,.csv,.jsonl,.gz,.ndjson"
+                  className="visually-hidden"
+                  onChange={(e) => {
+                    const fList = e.target.files;
+                    void handleFiles(fList);
+                    e.target.value = "";
+                  }}
+                />
               </label>
               {isLocalPy && (
                 <button type="button" className="btn" disabled={uploading} onClick={() => void handleScanFolder()}>
                   <FolderSearch size={15} /> Scan raw_pdfs/
                 </button>
               )}
+              {dashboard.bank_summary.official_cb_imported > 0 && (
+                <button type="button" className="btn btn-sm" disabled={uploading} onClick={() => void handleClearImportedCb()}>
+                  <Trash2 size={13} /> Clear Imported CB
+                </button>
+              )}
             </div>
+            {parseProgress && (
+              <div style={{ width: "100%", maxWidth: "420px", fontSize: "0.8rem", color: "var(--text-secondary)" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "4px" }}>
+                  <span>{parseProgress.stage}</span>
+                  <span className="tabular">
+                    {parseProgress.totalPages > 0 ? `${Math.round((parseProgress.page / parseProgress.totalPages) * 100)}%` : ""}
+                  </span>
+                </div>
+                <div style={{ height: "6px", background: "var(--bg-subtle)", borderRadius: "999px", overflow: "hidden" }}>
+                  <div
+                    style={{
+                      width: `${parseProgress.totalPages > 0 ? Math.min(100, Math.round((parseProgress.page / parseProgress.totalPages) * 100)) : 20}%`,
+                      height: "100%",
+                      background: "var(--brand-primary)",
+                      transition: "width 120ms linear",
+                    }}
+                  />
+                </div>
+              </div>
+            )}
             {importResult && (
               <div className="pill pill-easy" style={{ borderRadius: "8px", padding: "6px 12px" }}>
                 {importResult}
+              </div>
+            )}
+            {importWarnings.length > 0 && (
+              <div style={{ fontSize: "0.78rem", color: "var(--text-secondary)", textAlign: "left", maxWidth: "460px" }}>
+                {importWarnings.map((w, idx) => (
+                  <div key={idx}>• {w}</div>
+                ))}
               </div>
             )}
           </div>
@@ -385,12 +461,16 @@ export function ImportLibraryView({
                 domain_ids: domainFilter ? [domainFilter] : [],
                 archetype_codes: archetypeFilter ? [archetypeFilter] : [],
                 difficulties: diffFilter ? [diffFilter] : [],
+                sources: sourceFilter ? [sourceFilter] : [],
+                official_cb_only: sourceFilter === "college_board_qb" || sourceFilter === "college_board_linear",
                 exclude_bluebook: excludeBluebook,
                 limit: 15,
                 title: archetypeFilter
                   ? `${archetypeFilter} Bank Drill`
                   : domainFilter
                   ? `${dashboard.domains.find((d) => d.id === domainFilter)?.name || domainFilter} Drill`
+                  : sourceFilter === "college_board_qb"
+                  ? "Official CB Bank Drill"
                   : "Filtered Bank Practice",
               })
             }
@@ -482,6 +562,9 @@ export function ImportLibraryView({
               </div>
             </div>
 
+            {selectedQ.pdf_ref && selectedQ.pdf_ref.stem_spans.length > 0 && (selectedQ.pdf_ref.has_vector_math || selectedQ.has_visual) && (
+              <PdfCropCanvas pdfKey={selectedQ.pdf_ref.pdf_key} spans={selectedQ.pdf_ref.stem_spans} caption="Original College Board Question View" />
+            )}
             {selectedQ.image_path && (
               <img
                 src={`/api/media/${encodeURIComponent(selectedQ.image_path)}`}
@@ -500,16 +583,11 @@ export function ImportLibraryView({
                 ))}
               </ul>
             )}
-            <div className="card" style={{ background: "var(--bg-subtle)", padding: "10px 12px" }}>
-              <strong>Answer:</strong> {selectedQ.correct_answer || "N/A"}
-              {selectedQ.rationale && <MathText text={selectedQ.rationale} />}
-              {selectedQ.desmos_tip && (
-                <div style={{ marginTop: "8px", paddingTop: "8px", borderTop: "1px solid var(--border-subtle)" }}>
-                  <strong style={{ color: "var(--brand-primary)" }}>Desmos Method:</strong>
-                  <MathText text={selectedQ.desmos_tip} />
-                </div>
-              )}
-            </div>
+            <ComprehensiveExplanation
+              question={selectedQ}
+              archetypes={archetypes}
+              desmosTricks={desmosTricks}
+            />
 
             {variantPreview && (
               <div className="card" style={{ borderColor: "var(--success)", background: "var(--success-bg)", padding: "12px" }}>

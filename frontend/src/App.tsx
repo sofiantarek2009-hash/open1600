@@ -8,10 +8,12 @@ import {
   Command,
   Compass,
   Database,
+  Flame,
   HelpCircle,
   LayoutDashboard,
   Menu,
   PlayCircle,
+  Ruler,
   Settings,
   Sparkles,
   Target,
@@ -20,6 +22,7 @@ import {
 import { useCallback, useEffect, useState } from "react";
 import { api } from "./api";
 import { CommandPalette } from "./components/CommandPalette";
+import { OfficialFormulaSheet } from "./components/OfficialFormulaSheet";
 import { OnboardingModal } from "./components/OnboardingModal";
 import { ProgressCardModal } from "./components/ProgressCardModal";
 import { SettingsDialog } from "./components/SettingsDialog";
@@ -33,6 +36,7 @@ import { GeminiHubView } from "./views/GeminiHubView";
 import { ImportLibraryView } from "./views/ImportLibraryView";
 import { ManualView } from "./views/ManualView";
 import { MistakeClinicView } from "./views/MistakeClinicView";
+import { OneDayModeView } from "./views/OneDayModeView";
 import { PlaybooksView } from "./views/PlaybooksView";
 import { ResourcesView } from "./views/ResourcesView";
 import { SevenDayPlanView } from "./views/SevenDayPlanView";
@@ -102,6 +106,7 @@ export function App() {
   useEffect(() => {
     void (async () => {
       try {
+        await api.initStorage();
         const [d, c, a, an] = await Promise.all([
           api.getDashboard(),
           api.getCurriculum(),
@@ -257,6 +262,14 @@ export function App() {
                   <button type="button" className={`nav-btn ${view === "plan" ? "active" : ""}`} onClick={() => navigate("plan")}>
                     <CalendarDays size={15} /> Study Plan
                   </button>
+                  <button type="button" className={`nav-btn ${view === "one_day" ? "active" : ""}`} onClick={() => navigate("one_day")}>
+                    <Flame size={15} /> Test Tomorrow (1-Day)
+                    {dashboard.bank_summary.official_cb_imported > 0 && (
+                      <span className="nav-badge" style={{ background: "var(--brand-primary)" }}>
+                        {dashboard.bank_summary.official_cb_imported}
+                      </span>
+                    )}
+                  </button>
                   <button type="button" className={`nav-btn ${view === "test_hub" ? "active" : ""}`} onClick={() => navigate("test_hub")}>
                     <Target size={15} /> Practice &amp; Gauntlets
                   </button>
@@ -280,6 +293,9 @@ export function App() {
                   </button>
                   <button type="button" className={`nav-btn ${view === "desmos" ? "active" : ""}`} onClick={() => navigate("desmos")}>
                     <Calculator size={15} /> Desmos Guide
+                  </button>
+                  <button type="button" className={`nav-btn ${view === "formula_sheet" ? "active" : ""}`} onClick={() => navigate("formula_sheet")}>
+                    <Ruler size={15} /> Formula Sheet
                   </button>
                   <button type="button" className={`nav-btn ${view === "playbooks" ? "active" : ""}`} onClick={() => navigate("playbooks")}>
                     <BookOpen size={15} /> Rules &amp; 46 Types
@@ -354,6 +370,16 @@ export function App() {
               onNotify={notify}
             />
           )}
+          {view === "one_day" && (
+            <OneDayModeView
+              dashboard={dashboard}
+              onStartDrill={startDrill}
+              onNavigate={navigate}
+              onBankUpdated={() => void refreshDashboard()}
+              onDashboardUpdated={handleDashboardUpdated}
+              onNotify={notify}
+            />
+          )}
           {view === "test_hub" && (
             <TestHubView
               dashboard={dashboard}
@@ -368,6 +394,8 @@ export function App() {
           {view === "runner" && activeSession && (
             <ExamRunnerView
               session={activeSession}
+              archetypes={archetypes}
+              desmosTricks={curriculum.desmos_tricks}
               focusMode={focusMode}
               onToggleFocusMode={() => setFocusMode((v) => !v)}
               onSessionUpdate={setActiveSession}
@@ -382,6 +410,7 @@ export function App() {
           )}
           {view === "guides" && <StudyGuidesView onStartDrill={startDrill} />}
           {view === "desmos" && <DesmosLabView tricks={curriculum.desmos_tricks} onStartDrill={startDrill} onNotify={notify} />}
+          {view === "formula_sheet" && <OfficialFormulaSheet />}
           {view === "playbooks" && (
             <PlaybooksView curriculum={curriculum} archetypes={archetypes} initialTab={playbookTab} onStartDrill={startDrill} onNotify={notify} />
           )}
@@ -389,6 +418,7 @@ export function App() {
             <ImportLibraryView
               dashboard={dashboard}
               archetypes={archetypes}
+              desmosTricks={curriculum.desmos_tricks}
               onStartDrill={startDrill}
               onBankUpdated={() => void refreshDashboard()}
               onDashboardUpdated={handleDashboardUpdated}

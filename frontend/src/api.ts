@@ -18,17 +18,20 @@ import type {
   MistakeCard,
   PlanDay,
   Question,
+  StudyTimeframe,
   VocabCard,
 } from "./types";
-import { parsePdfFileInBrowser } from "./engine/browserPdfParser";
+import { parsePdfFileInBrowser, type PdfParseProgress } from "./engine/browserPdfParser";
 import { isJsonlFile, parseJsonlFileInBrowser } from "./engine/browserJsonlParser";
 import {
   addCustomQuestionLocal,
+  addCustomQuestionsBatchLocal,
   addCustomVocabLocal,
   advanceModuleLocal,
   buildCustomQuizPromptLocal,
   buildMasterCoachPromptLocal,
   buildQuestionPromptLocal,
+  clearImportedBankLocal,
   completeSessionLocal,
   computeDashboard,
   computeDeepAnalytics,
@@ -40,6 +43,7 @@ import {
   getMistakesLocal,
   getPlanDays,
   getSessionLocal,
+  hydrateImportedBankLocal,
   importStateBackup,
   loadState,
   queryQuestionsLocal,
@@ -119,6 +123,7 @@ function hydrateDashboardWithClientFields(d: DashboardData): DashboardData {
 }
 
 export const api = {
+  initStorage: hydrateImportedBankLocal,
   isLocalPythonMode: isPythonBackendAvailable,
 
   getDashboard: async (): Promise<DashboardData> => {
@@ -150,7 +155,7 @@ export const api = {
     if (typeof payload.baseline_correct === "number") state.settings.baseline_correct = payload.baseline_correct;
     if (typeof payload.baseline_total === "number") state.settings.baseline_total = payload.baseline_total;
     if (typeof payload.target_score === "number") state.settings.target_score = payload.target_score;
-    if (typeof payload.timeframe_days === "number") state.settings.timeframe_days = payload.timeframe_days as 7 | 14 | 21 | 30;
+    if (typeof payload.timeframe_days === "number") state.settings.timeframe_days = payload.timeframe_days as StudyTimeframe;
     if (typeof payload.onboarded === "boolean") state.settings.onboarded = payload.onboarded;
     if (typeof payload.exclude_bluebook === "boolean") state.settings.exclude_bluebook = payload.exclude_bluebook;
     if (typeof payload.include_non_official === "boolean") state.settings.include_non_official = payload.include_non_official;
@@ -416,11 +421,15 @@ export const api = {
     return addCustomVocabLocal(card);
   },
 
-  uploadPdfs: async (files: FileList | File[]) => {
-    const hasJsonl = Array.from(files).some((f) => isJsonlFile(f.name));
+  uploadPdfs: async (
+    files: FileList | File[],
+    onProgress?: (info: PdfParseProgress) => void
+  ) => {
+    const fileArr = Array.from(files);
+    const hasJsonl = fileArr.some((f) => isJsonlFile(f.name));
     if (!hasJsonl && (await isPythonBackendAvailable())) {
       const fd = new FormData();
-      for (const f of Array.from(files)) fd.append("files", f);
+      for (const f of fileArr) fd.append("files", f);
       return req<{
         files_processed: number;
         total_added: number;
@@ -432,24 +441,52 @@ export const api = {
 
     const archetypes = getArchetypesLocal();
     let totalAdded = 0;
+    let totalUpdated = 0;
     const reports: Array<Record<string, unknown>> = [];
-    for (const f of Array.from(files)) {
+    for (const f of fileArr) {
       const { questions, warnings } = isJsonlFile(f.name)
         ? await parseJsonlFileInBrowser(f, archetypes)
-        : await parsePdfFileInBrowser(f, archetypes);
-      for (const q of questions) {
-        addCustomQuestionLocal(q);
-        totalAdded += 1;
+        : await parsePdfFileInBrowser(f, archetypes, onProgress);
+
+      const batchRes = await addCustomQuestionsBatchLocal(questions);
+      totalAdded += batchRes.added;
+      totalUpdated += batchRes.updated;
+      reports.push({
+        filename: f.name,
+        added: batchRes.added,
+        updated: batchRes.updated,
+        total_parsed: questions.length,
+        warnings,
+      });
+
+      if (hasJsonl && questions.length > 0 && (await isPythonBackendAvailable())) {
+        // Mirror parsed JSONL batches into local Python SQLite when running ./start.sh
+        for (let i = 0; i < questions.length; i += 200) {
+          await req("/api/import/structured", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              raw_text: JSON.stringify(questions.slice(i, i + 200)),
+              file_type: "json",
+              filename: f.name,
+              source: "college_board_qb",
+            }),
+          });
+        }
       }
-      reports.push({ filename: f.name, added: questions.length, warnings });
     }
     return {
-      files_processed: files.length,
+      files_processed: fileArr.length,
       total_added: totalAdded,
-      total_updated: 0,
+      total_updated: totalUpdated,
       total_skipped: 0,
       reports,
     };
+  },
+
+  clearImportedCbBank: async () => {
+    await clearImportedBankLocal(true);
+    return computeDashboard();
   },
 
   scanRawFolder: async () => {
@@ -484,18 +521,56 @@ export const api = {
       });
     }
 
-    const fenced = /```json\s*([\s\S]*?)\s*```/i.exec(payload.raw_text);
-    const candidate = fenced ? fenced[1] : payload.raw_text;
-    const arrMatch = /\[[\s\S]*\]/.exec(candidate);
-    const obj = arrMatch ? (JSON.parse(arrMatch[0]) as unknown) : extractFirstJsonObject(candidate);
-    const list = Array.isArray(obj) ? obj : obj ? [obj] : [];
-    const addedIds: string[] = [];
+    let list: unknown[] = [];
+    if (payload.file_type === "csv") {
+      const lines = payload.raw_text.replace(/\r/g, "").split("\n").filter((l) => l.trim());
+      if (lines.length >= 2) {
+        const splitCsv = (row: string) => {
+          const out: string[] = [];
+          let cur = "";
+          let inQ = false;
+          for (let i = 0; i < row.length; i++) {
+            const ch = row[i];
+            if (ch === '"') {
+              if (inQ && row[i + 1] === '"') { cur += '"'; i++; }
+              else inQ = !inQ;
+            } else if (ch === "," && !inQ) {
+              out.push(cur.trim());
+              cur = "";
+            } else {
+              cur += ch;
+            }
+          }
+          out.push(cur.trim());
+          return out;
+        };
+        const headers = splitCsv(lines[0]).map((h) => h.toLowerCase());
+        list = lines.slice(1).map((line) => {
+          const vals = splitCsv(line);
+          const obj: Record<string, unknown> = {};
+          headers.forEach((h, idx) => { obj[h] = vals[idx] || ""; });
+          if (obj.choice_a || obj.choice_b) {
+            obj.choices = ["A", "B", "C", "D"]
+              .map((l) => ({ label: l, text: String(obj[`choice_${l.toLowerCase()}`] || "") }))
+              .filter((c) => c.text);
+          }
+          return obj;
+        });
+      }
+    } else {
+      const fenced = /```json\s*([\s\S]*?)\s*```/i.exec(payload.raw_text);
+      const candidate = fenced ? fenced[1] : payload.raw_text;
+      const arrMatch = /\[[\s\S]*\]/.exec(candidate);
+      const obj = arrMatch ? (JSON.parse(arrMatch[0]) as unknown) : extractFirstJsonObject(candidate);
+      list = Array.isArray(obj) ? obj : obj ? [obj] : [];
+    }
+    const batch: Question[] = [];
     for (const rawItem of list) {
       if (!rawItem || typeof rawItem !== "object") continue;
       const item = rawItem as Partial<Question>;
       if (!item.prompt) continue;
-      const qid = item.id || `imp_${Date.now().toString(36)}_${addedIds.length}`;
-      addCustomQuestionLocal({
+      const qid = item.id || `imp_${Date.now().toString(36)}_${batch.length}`;
+      batch.push({
         id: qid,
         source: payload.source || "gemini_generated",
         assessment: "SAT",
@@ -506,7 +581,7 @@ export const api = {
         archetype_code: item.archetype_code || "A1",
         archetype_name: item.archetype_name || "Linear Equations",
         module_tier: item.module_tier || "both",
-        is_non_official: true,
+        is_non_official: payload.source !== "college_board_qb" && payload.source !== "college_board_linear",
         difficulty: item.difficulty || "Hard",
         question_type: item.question_type || "mcq",
         passage: item.passage || "",
@@ -528,9 +603,9 @@ export const api = {
         user_notes: "",
         gemini_notes: "",
       });
-      addedIds.push(qid);
     }
-    return { added: addedIds.length, updated: 0, skipped: 0, warnings: [], question_ids: addedIds };
+    const res = await addCustomQuestionsBatchLocal(batch);
+    return { added: res.added, updated: res.updated, skipped: 0, warnings: [], question_ids: batch.map((q) => q.id) };
   },
 
   generateGeminiPrompt: async (payload: {
@@ -652,7 +727,7 @@ export const api = {
       api.getQuestions({ exclude_bluebook: state.settings.exclude_bluebook, include_non_official: state.settings.include_non_official, limit: 200 }),
       api.getMistakes(),
     ]);
-    dashboard.timeframe_days = timeframeDays as 7 | 14 | 21 | 30;
+    dashboard.timeframe_days = timeframeDays as StudyTimeframe;
     const { blob, filename } = await buildMultiAiSkillZip({
       platform,
       dashboard,
