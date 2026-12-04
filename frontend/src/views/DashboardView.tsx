@@ -8,12 +8,9 @@ import {
   ChevronUp,
   Clock,
   Flame,
-  HelpCircle,
   Play,
   SlidersHorizontal,
-  Sparkles,
   Target,
-  Zap,
 } from "lucide-react";
 import { useState } from "react";
 import { api } from "../api";
@@ -170,49 +167,64 @@ export function DashboardView({
     .sort((a, b) => (a.accuracy_pct ?? 100) - (b.accuracy_pct ?? 100))
     .slice(0, 4);
 
+  const honest = dashboard.honest_projection;
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "18px" }}>
-      {/* Score Overview Card */}
+      {/* Clean Hero & Honest Score Level Card */}
       <section className="card">
         <div className="page-header" style={{ alignItems: "center" }}>
-          <div>
-            <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap", marginBottom: "6px" }}>
+          <div style={{ flex: "1 1 360px" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap", marginBottom: "8px" }}>
               <span className="pill pill-easy tabular">
-                {dashboard.bank_summary.total_active_questions} Ready-to-Solve Questions · Zero Setup Required
+                {dashboard.bank_summary.official_cb_imported > 0
+                  ? `${dashboard.bank_summary.official_cb_imported.toLocaleString()} Official CB + ${dashboard.bank_summary.builtin_questions} Built-In Ready`
+                  : `${dashboard.bank_summary.total_active_questions} Ready-to-Solve Questions`}
               </span>
-              <span className="pill pill-blue">{dashboard.baseline.practice_test_name}</span>
               <span className="pill tabular">
                 <Flame size={12} /> {dashboard.streak_days}d streak · {dashboard.daily_completed_today}/{dashboard.daily_goal_target} today
               </span>
-              {dashboard.include_non_official && <span className="pill pill-non-official">Non-Official Hard Qs Included</span>}
-            </div>
-            <h1 className="page-title tabular">
-              {dashboard.scores.total_score > 0 ? `Projected Score: ${dashboard.scores.total_score}` : "No score yet"}{" "}
-              <span style={{ fontSize: "0.96rem", fontWeight: 550, color: "var(--text-secondary)" }}>
-                / {dashboard.target_score} goal ({dashboard.timeframe_days}d plan)
-              </span>
-              {dashboard.baseline.score > 0 && deltaFromBaseline > 0 && (
-                <span className="pill pill-easy tabular" style={{ marginLeft: "8px", verticalAlign: "middle" }}>
-                  +{deltaFromBaseline} pts
+              {honest?.ready && (
+                <span className="pill pill-blue" style={{ textTransform: "capitalize" }}>
+                  {honest.confidence} confidence · {honest.sample_size} Qs solved
                 </span>
               )}
-            </h1>
-            <p className="page-subtitle tabular">
-              {dashboard.scores.total_score > 0 ? (
-                <>
-                  Reading &amp; Writing: <strong>{dashboard.scores.rw_score || "--"}</strong>/800 • Math:{" "}
-                  <strong>{dashboard.scores.math_score || "--"}</strong>/800
-                  {dashboard.baseline.score > 0 && (
-                    <> • Baseline: <strong>{dashboard.baseline.score}</strong> ({dashboard.baseline.correct}/{dashboard.baseline.total} correct)</>
-                  )}
-                </>
-              ) : (
-                "Enter your practice test score and bars (Set Starting Point), or just start solving. Your estimate appears after you answer questions."
-              )}
-            </p>
+              {dashboard.include_non_official && <span className="pill pill-non-official">Non-Official Hard ON</span>}
+            </div>
+
+            {honest?.ready ? (
+              <>
+                <h1 className="page-title tabular">
+                  Honest Score Level: {honest.score_low}–{honest.score_high}{" "}
+                  <span style={{ fontSize: "0.95rem", fontWeight: 550, color: "var(--text-secondary)" }}>
+                    (Est. {honest.score_mid} / {dashboard.target_score} goal)
+                  </span>
+                </h1>
+                <p className="page-subtitle tabular" style={{ marginTop: "4px" }}>
+                  R&amp;W ~<strong>{honest.rw_est}</strong> ({honest.rw_routing}) · Math ~<strong>{honest.math_est}</strong> ({honest.math_routing})
+                  {dashboard.baseline.score > 0 && deltaFromBaseline > 0 ? ` · +${deltaFromBaseline} vs baseline` : ""}
+                </p>
+                <p style={{ margin: "6px 0 0", fontSize: "0.86rem", color: "var(--text-primary)", maxWidth: "68ch", lineHeight: 1.5 }}>
+                  <strong>Reality check:</strong> {honest.verdict}
+                </p>
+              </>
+            ) : (
+              <>
+                <h1 className="page-title tabular">
+                  {dashboard.scores.total_score > 0 ? `Baseline Score: ${dashboard.scores.total_score}` : "Open1600 Digital SAT Prep"}{" "}
+                  <span style={{ fontSize: "0.95rem", fontWeight: 550, color: "var(--text-secondary)" }}>
+                    / {dashboard.target_score} goal
+                  </span>
+                </h1>
+                <p className="page-subtitle" style={{ marginTop: "4px", maxWidth: "66ch" }}>
+                  {honest?.verdict ||
+                    "Solve at least 5–10 mixed questions or take an in-app Adaptive SAT Practice Test for an honest score read."}
+                </p>
+              </>
+            )}
           </div>
 
-          <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center" }}>
             <button
               type="button"
               className="btn btn-primary"
@@ -224,7 +236,7 @@ export function DashboardView({
                 })
               }
             >
-              <Play size={14} /> Start Solving Now
+              <Play size={14} /> Start Practice Drill
             </button>
             <button
               type="button"
@@ -233,52 +245,55 @@ export function DashboardView({
                 onStartDrill({
                   mode: "adaptive_mock",
                   mock_scale: "full",
-                  title: "Full Adaptive SAT Practice Test",
+                  adaptive_scope: "full",
+                  title: "Full Adaptive SAT Practice Test (98 Qs)",
                 })
               }
             >
-              <Clock size={14} /> Full Adaptive SAT Test
+              <Clock size={14} /> Full Adaptive Test
             </button>
-            <button
-              type="button"
-              className="btn"
-              onClick={() =>
-                onStartDrill({
-                  mode: "gauntlet",
-                  difficulties: ["Hard"],
-                  limit: 15,
-                  time_pressure: 0.85,
-                  title: "Hard Module 2 Gauntlet",
-                })
-              }
-            >
-              <Zap size={14} /> Hard Module 2 Gauntlet
-            </button>
-            <button type="button" className="btn" onClick={() => onNavigate("one_day")}>
-              <Flame size={14} /> Test Tomorrow (1-Day CB)
-            </button>
-            <button type="button" className="btn" onClick={() => onNavigate("formula_sheet")}>
-              <BookOpen size={14} /> Formula Sheet
-            </button>
-            <button type="button" className="btn" onClick={() => onNavigate("manual")}>
-              <HelpCircle size={14} /> How to Use &amp; Glossary
-            </button>
-            <button type="button" className="btn" onClick={onOpenBaseline}>
-              <Target size={14} /> Set My Baseline
-            </button>
-            <button type="button" className="btn" onClick={() => onNavigate("analytics")}>
-              <Activity size={14} /> Analytics
-            </button>
-            <button type="button" className="btn btn-ai" onClick={() => onNavigate("gemini")}>
-              <Sparkles size={14} /> AI Coach
-            </button>
-            <button type="button" className="btn" onClick={onOpenProgressCard}>
-              <Award size={14} /> Score Card
-            </button>
-            <button type="button" className="btn" onClick={onOpenSettings}>
-              <SlidersHorizontal size={14} /> Settings
-            </button>
+            {dashboard.mistakes_summary.total_unresolved > 0 ? (
+              <button
+                type="button"
+                className="btn"
+                onClick={() =>
+                  onStartDrill({
+                    mode: "mistake_review",
+                    only_missed: true,
+                    limit: Math.min(15, dashboard.mistakes_summary.total_unresolved),
+                    title: `Wrong Pool Drill (${dashboard.mistakes_summary.total_unresolved} Qs)`,
+                  })
+                }
+              >
+                <Target size={14} /> Wrong Pool ({dashboard.mistakes_summary.total_unresolved})
+              </button>
+            ) : (
+              <button type="button" className="btn" onClick={() => onNavigate("analytics")}>
+                <Activity size={14} /> Weaknesses
+              </button>
+            )}
           </div>
+        </div>
+
+        <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", marginTop: "12px", paddingTop: "10px", borderTop: "1px solid var(--border-subtle)" }}>
+          <button type="button" className="btn btn-sm" onClick={() => onNavigate("test_hub")}>
+            Custom Filters &amp; 46 Archetypes
+          </button>
+          <button type="button" className="btn btn-sm" onClick={() => onNavigate("desmos")}>
+            <Calculator size={13} /> Tricks &amp; Desmos Guide
+          </button>
+          <button type="button" className="btn btn-sm" onClick={() => onNavigate("formula_sheet")}>
+            <BookOpen size={13} /> Official Formula Sheet
+          </button>
+          <button type="button" className="btn btn-sm" onClick={onOpenBaseline}>
+            Set Baseline
+          </button>
+          <button type="button" className="btn btn-sm" onClick={onOpenProgressCard}>
+            <Award size={13} /> Score Card
+          </button>
+          <button type="button" className="btn btn-sm" onClick={onOpenSettings}>
+            <SlidersHorizontal size={13} /> Settings
+          </button>
         </div>
 
         {/* Study Progress Bar */}

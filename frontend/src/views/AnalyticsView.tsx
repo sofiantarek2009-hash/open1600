@@ -1,11 +1,13 @@
-import { Activity, AlertTriangle, ArrowUpDown, CheckCircle2, Clock, Flame, HelpCircle, Play, Target, TrendingDown, TrendingUp, Zap } from "lucide-react";
+import { Activity, AlertTriangle, ArrowUpDown, Calculator, CheckCircle2, Clock, Flame, HelpCircle, Play, Target, TrendingDown, TrendingUp, Wand2, Zap } from "lucide-react";
 import { useState } from "react";
-import type { AppView, DashboardData, DeepAnalyticsData, QuadrantArchetypePoint } from "../types";
+import { getAllQuestions } from "../engine/localEngine";
+import type { AppView, DashboardData, DeepAnalyticsData, QuadrantArchetypePoint, Question } from "../types";
 
 interface AnalyticsViewProps {
   dashboard: DashboardData;
   analytics: DeepAnalyticsData;
   onStartDrill: (opts: Record<string, unknown>) => void;
+  onDrillSimilar?: (q: Question, count?: number) => void;
   onNavigate: (view: AppView) => void;
 }
 
@@ -19,7 +21,7 @@ const QUADRANT_LABELS: Record<QuadrantArchetypePoint["quadrant"], { label: strin
   untested: { label: "Not Tested Yet", cls: "pill" },
 };
 
-export function AnalyticsView({ dashboard, analytics, onStartDrill, onNavigate }: AnalyticsViewProps) {
+export function AnalyticsView({ dashboard, analytics, onStartDrill, onDrillSimilar, onNavigate }: AnalyticsViewProps) {
   const [tier, setTier] = useState<"simple" | "deep">("deep");
   const [sortBy, setSortBy] = useState<SortKey>("speed");
   const [sortAsc, setSortAsc] = useState(false);
@@ -57,6 +59,46 @@ export function AnalyticsView({ dashboard, analytics, onStartDrill, onNavigate }
   const weakestDomains = dashboard.domains
     .filter((d) => d.attempts_count > 0 && (d.accuracy_pct ?? 100) < 75)
     .sort((a, b) => (a.accuracy_pct ?? 100) - (b.accuracy_pct ?? 100));
+
+  const mostMissedArchetypes = [...analytics.quadrant_points]
+    .filter((p) => p.attempts_count - p.correct_count > 0)
+    .sort(
+      (a, b) =>
+        b.attempts_count - b.correct_count - (a.attempts_count - a.correct_count) ||
+        (a.accuracy_pct ?? 100) - (b.accuracy_pct ?? 100)
+    )
+    .slice(0, 6);
+
+  const DESMOS_ROI_ORDER = ["A2", "A7", "M5", "M3", "M7", "A6", "M8", "M9", "G7"];
+  const ENGLISH_ROI_ORDER = ["E1", "E2", "E3", "E5", "X1", "X2", "I4", "I2", "C1"];
+  const byCode = new Map(analytics.quadrant_points.map((p) => [p.code, p]));
+  const scoreRoiSort = (codes: string[]) =>
+    codes
+      .map((c) => byCode.get(c))
+      .filter((p): p is QuadrantArchetypePoint => Boolean(p))
+      .sort((a, b) => {
+        const missA = a.attempts_count - a.correct_count;
+        const missB = b.attempts_count - b.correct_count;
+        if (missA !== missB) return missB - missA;
+        if (a.attempts_count > 0 && b.attempts_count > 0) {
+          return (a.accuracy_pct ?? 100) - (b.accuracy_pct ?? 100);
+        }
+        return codes.indexOf(a.code) - codes.indexOf(b.code);
+      })
+      .slice(0, 5);
+  const topDesmosSkills = scoreRoiSort(DESMOS_ROI_ORDER);
+  const topEnglishSkills = scoreRoiSort(ENGLISH_ROI_ORDER);
+
+  const launchSimilarForCode = (code: string) => {
+    if (!onDrillSimilar) return;
+    const sample = getAllQuestions().find((q) => q.archetype_code === code);
+    if (sample) {
+      onDrillSimilar(sample, 5);
+    } else {
+      onStartDrill({ mode: "practice", archetype_codes: [code], limit: 5, title: `Drill ${code}` });
+    }
+  };
+  const honest = dashboard.honest_projection;
   const sortedRows = [...analytics.quadrant_points].sort((a, b) => {
     const dir = sortAsc ? 1 : -1;
     if (sortBy === "code") return a.code.localeCompare(b.code) * dir;
@@ -105,6 +147,165 @@ export function AnalyticsView({ dashboard, analytics, onStartDrill, onNavigate }
           </button>
         </div>
       </header>
+
+      {/* Honest Score Level & Readiness Evaluator */}
+      {honest && (
+        <section className="card" style={{ borderColor: honest.ready ? "var(--brand-primary)" : "var(--border-strong)", background: "var(--bg-subtle)" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: "12px" }}>
+            <div style={{ flex: "1 1 360px" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                <span className="pill pill-blue">Honest Score Level Evaluator</span>
+                {honest.ready && (
+                  <span className="pill tabular" style={{ textTransform: "capitalize" }}>
+                    {honest.confidence} confidence · {honest.sample_size} answered
+                  </span>
+                )}
+                {honest.pacing_drag_pts > 0 && (
+                  <span className="pill pill-medium tabular">-{honest.pacing_drag_pts} pts pacing drag</span>
+                )}
+              </div>
+              <h2 className="tabular" style={{ margin: "8px 0 4px", fontSize: "1.22rem" }}>
+                {honest.ready
+                  ? `Honest Range: ${honest.score_low}–${honest.score_high} (Est. ${honest.score_mid})`
+                  : "Solve 5+ Mixed Questions for an Honest Score Read"}
+              </h2>
+              <p style={{ margin: 0, fontSize: "0.88rem", color: "var(--text-primary)", lineHeight: 1.55 }}>{honest.verdict}</p>
+            </div>
+            {honest.ready && (
+              <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
+                <div className="overview-tile" style={{ minWidth: "150px", background: "var(--bg-surface)" }}>
+                  <strong className="tabular">{honest.rw_est}</strong>
+                  <span>R&amp;W ({honest.rw_routing})</span>
+                </div>
+                <div className="overview-tile" style={{ minWidth: "150px", background: "var(--bg-surface)" }}>
+                  <strong className="tabular">{honest.math_est}</strong>
+                  <span>Math ({honest.math_routing})</span>
+                </div>
+              </div>
+            )}
+          </div>
+        </section>
+      )}
+
+      {/* Most Missed Archetypes & Highest-ROI Skills to Master */}
+      <section className="grid-2">
+        <div className="card" style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px" }}>
+            <h2 style={{ margin: 0, fontSize: "1.02rem", display: "flex", alignItems: "center", gap: "6px" }}>
+              <AlertTriangle size={16} color="var(--danger)" /> Most Missed Archetypes
+            </h2>
+            <span className="pill">{mostMissedArchetypes.length} flagged</span>
+          </div>
+          {mostMissedArchetypes.length === 0 ? (
+            <p style={{ margin: 0, fontSize: "0.84rem", color: "var(--text-secondary)" }}>
+              No wrong answers logged yet. Any missed question automatically ranks its archetype here so you can drill 5 fresh similar clones right away.
+            </p>
+          ) : (
+            <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+              {mostMissedArchetypes.map((pt) => {
+                const misses = pt.attempts_count - pt.correct_count;
+                return (
+                  <div
+                    key={pt.code}
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      gap: "8px",
+                      padding: "8px 10px",
+                      background: "var(--bg-subtle)",
+                      borderRadius: "var(--radius-sm)",
+                    }}
+                  >
+                    <div>
+                      <div style={{ fontWeight: 650, fontSize: "0.86rem" }}>
+                        {pt.code} · {pt.name}
+                      </div>
+                      <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)" }}>
+                        {misses} miss{misses > 1 ? "es" : ""} · {pt.accuracy_pct ?? 0}% acc · {pt.domain_name}
+                      </div>
+                    </div>
+                    <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
+                      {onDrillSimilar && (
+                        <button type="button" className="btn btn-sm btn-primary" onClick={() => launchSimilarForCode(pt.code)}>
+                          <Wand2 size={11} /> 5 Similar
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        onClick={() =>
+                          onStartDrill({
+                            mode: "practice",
+                            archetype_codes: [pt.code],
+                            limit: 8,
+                            title: `Fix ${pt.code}: ${pt.name}`,
+                          })
+                        }
+                      >
+                        Drill
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        <div className="card" style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px" }}>
+            <h2 style={{ margin: 0, fontSize: "1.02rem", display: "flex", alignItems: "center", gap: "6px" }}>
+              <Calculator size={16} color="var(--brand-primary)" /> High-ROI Skills Worth Mastering (Desmos &amp; English)
+            </h2>
+            <button type="button" className="btn btn-sm" onClick={() => onNavigate("desmos")}>
+              Open Tricks Guide
+            </button>
+          </div>
+          <div className="grid-2" style={{ gap: "10px" }}>
+            <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+              <strong style={{ fontSize: "0.82rem", color: "var(--brand-primary)" }}>Top Desmos Skills</strong>
+              {topDesmosSkills.map((pt) => (
+                <div key={pt.code} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "6px", padding: "6px 8px", background: "var(--bg-subtle)", borderRadius: "var(--radius-sm)", fontSize: "0.78rem" }}>
+                  <div>
+                    <strong>{pt.code}</strong> · {pt.name}
+                    <div style={{ color: "var(--text-secondary)", fontSize: "0.72rem" }}>
+                      {pt.attempts_count > 0 ? `${pt.accuracy_pct}% acc · ${pt.avg_time_sec ?? "—"}s` : "High Desmos speed payoff"}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => onStartDrill({ mode: "practice", archetype_codes: [pt.code], limit: 8, title: `Desmos ROI · ${pt.code}` })}
+                  >
+                    Drill
+                  </button>
+                </div>
+              ))}
+            </div>
+            <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+              <strong style={{ fontSize: "0.82rem", color: "var(--success)" }}>Top English Rules</strong>
+              {topEnglishSkills.map((pt) => (
+                <div key={pt.code} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "6px", padding: "6px 8px", background: "var(--bg-subtle)", borderRadius: "var(--radius-sm)", fontSize: "0.78rem" }}>
+                  <div>
+                    <strong>{pt.code}</strong> · {pt.name}
+                    <div style={{ color: "var(--text-secondary)", fontSize: "0.72rem" }}>
+                      {pt.attempts_count > 0 ? `${pt.accuracy_pct}% acc` : "Guaranteed grammar/logic points"}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => onStartDrill({ mode: "practice", archetype_codes: [pt.code], limit: 8, title: `English ROI · ${pt.code}` })}
+                  >
+                    Drill
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      </section>
 
       {/* Gap-to-1600 Top Summary Strip */}
       <section className="grid-4">

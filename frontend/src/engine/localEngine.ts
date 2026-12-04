@@ -35,6 +35,7 @@ import { extractFirstJsonObject } from "../lib/variantEngine";
 import {
   clearImportedQuestions,
   getImportedQuestionsSync,
+  getUserUploadedQuestionsSync,
   hydrateImportedBank,
   upsertImportedQuestionsBatch,
 } from "./importedBankStore";
@@ -210,19 +211,23 @@ export function loadState(): PersistedState {
 export async function hydrateImportedBankLocal(): Promise<void> {
   const state = loadState();
   const legacy = state.custom_questions && state.custom_questions.length > 0 ? [...state.custom_questions] : undefined;
-  await hydrateImportedBank(legacy, () => {
-    const cur = loadState();
-    if (cur.custom_questions.length > 0) {
-      cur.custom_questions = [];
-      saveState(cur);
-    }
-  });
-  const cached = getImportedQuestionsSync();
-  if (cached.length > 0) {
-    const archs = SEED.archetypes as unknown as ArchetypeDef[];
-    const updated = cached
+  const archs = SEED.archetypes as unknown as ArchetypeDef[];
+  await hydrateImportedBank(
+    legacy,
+    () => {
+      const cur = loadState();
+      if (cur.custom_questions.length > 0) {
+        cur.custom_questions = [];
+        saveState(cur);
+      }
+    },
+    (q) => reclassifyQuestionTopic(q, archs)
+  );
+  const cachedUser = getUserUploadedQuestionsSync();
+  if (cachedUser.length > 0) {
+    const updated = cachedUser
       .map((q) => reclassifyQuestionTopic(q, archs))
-      .filter((q, idx) => q !== cached[idx]);
+      .filter((q, idx) => q !== cachedUser[idx]);
     if (updated.length > 0) {
       await upsertImportedQuestionsBatch(updated);
     }
@@ -484,6 +489,145 @@ function computeStreakDays(attempts: StoredAttempt[]): { streak: number; complet
   return { streak, completedToday };
 }
 
+function computeHonestProjection(
+  state: PersistedState,
+  domains: DomainMastery[],
+  qById: Map<string, Question>,
+  rwAvgSec: number | null,
+  mathAvgSec: number | null
+): NonNullable<DashboardData["honest_projection"]> {
+  const answered = state.attempts.filter((a) => Boolean(a.user_answer?.trim()));
+  const completedMocks = state.sessions.filter(
+    (s) => s.status === "completed" && s.mode === "adaptive_mock" && (s.projected_rw || s.projected_math)
+  );
+  const sampleSize = answered.length;
+  if (sampleSize < 5 && completedMocks.length === 0) {
+    return {
+      ready: false,
+      confidence: "insufficient",
+      sample_size: sampleSize,
+      score_low: 0,
+      score_mid: 0,
+      score_high: 0,
+      rw_est: 0,
+      math_est: 0,
+      rw_routing: "Untested",
+      math_routing: "Untested",
+      pacing_drag_pts: 0,
+      verdict:
+        "Solve at least 5–10 mixed questions or take an Adaptive Practice Test so Open1600 can evaluate your real score level honestly.",
+    };
+  }
+
+  const evalSection = (sec: SectionId) => {
+    const secAtts = answered
+      .map((a) => ({ a, q: qById.get(a.question_id) }))
+      .filter((item): item is { a: StoredAttempt; q: Question } => Boolean(item.q && item.q.section === sec));
+
+    if (secAtts.length === 0) {
+      return { est: 0, routing: "Untested" as const, count: 0, hardAcc: null as number | null };
+    }
+
+    const weights: Record<string, number> = { Easy: 1.0, Medium: 1.5, Hard: 2.2 };
+    // Bayesian shrinkage toward realistic 55% baseline when few questions answered
+    let wOk = 4.0 * 0.55;
+    let wTot = 4.0;
+    let hardOk = 0;
+    let hardTot = 0;
+    for (const { a, q } of secAtts) {
+      const w = weights[q.difficulty] ?? 1.5;
+      wTot += w;
+      if (a.is_correct) wOk += w;
+      if (q.difficulty === "Hard") {
+        hardTot += 1;
+        if (a.is_correct) hardOk += 1;
+      }
+    }
+    const blended = wOk / wTot;
+    let est = roundTo10(240 + 560 * Math.min(1, blended ** 0.95));
+
+    // Blend latest completed adaptive mock for that section if available
+    const mockVal = completedMocks.find((m) => (sec === "reading_writing" ? m.projected_rw : m.projected_math));
+    const mockScore = mockVal ? (sec === "reading_writing" ? mockVal.projected_rw : mockVal.projected_math) : null;
+    if (mockScore && secAtts.length >= 10) {
+      est = roundTo10(0.55 * mockScore + 0.45 * est);
+    } else if (mockScore) {
+      est = mockScore;
+    }
+
+    // Realistic SAT caps: low accuracy routes to Standard M2 (cap ~600); weak Hard accuracy caps >720
+    const routing: "Hard Module 2" | "Borderline" | "Standard Module 2 (Cap ~600)" =
+      blended >= 0.67 ? "Hard Module 2" : blended >= 0.59 ? "Borderline" : "Standard Module 2 (Cap ~600)";
+
+    if (routing === "Standard Module 2 (Cap ~600)") {
+      est = Math.min(600, est);
+    }
+    const hardAcc = hardTot > 0 ? hardOk / hardTot : null;
+    if (hardTot >= 4 && hardAcc !== null && hardAcc < 0.55) {
+      est = Math.min(710, est);
+    }
+    return { est, routing, count: secAtts.length, hardAcc };
+  };
+
+  const rw = evalSection("reading_writing");
+  const math = evalSection("math");
+
+  // Fill untested section conservatively from baseline or mirror if only 1 section tested
+  const rwEst = rw.est > 0 ? rw.est : 500;
+  const mathEst = math.est > 0 ? math.est : 500;
+
+  let pacingDragPts = 0;
+  if (rw.count >= 5 && rwAvgSec !== null && rwAvgSec > 90) pacingDragPts += 20;
+  if (math.count >= 5 && mathAvgSec !== null && mathAvgSec > 120) pacingDragPts += 20;
+
+  const rawMid = Math.max(400, Math.min(1600, roundTo10(rwEst + mathEst - pacingDragPts)));
+  const confidence: "early" | "moderate" | "high" =
+    completedMocks.length > 0 || sampleSize >= 60 ? "high" : sampleSize >= 25 ? "moderate" : "early";
+  const spread = confidence === "high" ? 20 : confidence === "moderate" ? 30 : 50;
+  const scoreLow = Math.max(400, roundTo10(rawMid - spread));
+  const scoreHigh = Math.min(1600, roundTo10(rawMid + spread));
+
+  const weakDom = [...domains]
+    .filter((d) => d.attempts_count > 0 && (d.accuracy_pct ?? 100) < 75)
+    .sort((a, b) => (a.accuracy_pct ?? 100) - (b.accuracy_pct ?? 100))[0];
+
+  const verdictParts: string[] = [];
+  if (rw.routing === "Standard Module 2 (Cap ~600)" || math.routing === "Standard Module 2 (Cap ~600)") {
+    const cappedSec =
+      rw.routing === "Standard Module 2 (Cap ~600)" && math.routing === "Standard Module 2 (Cap ~600)"
+        ? "both sections"
+        : rw.routing === "Standard Module 2 (Cap ~600)"
+        ? "Reading & Writing"
+        : "Math";
+    verdictParts.push(`Current Module 1 accuracy in ${cappedSec} risks Standard Module 2 routing (score ceiling ~600) — fix Medium accuracy first.`);
+  } else if (rawMid >= 1450) {
+    verdictParts.push("Clearing Hard Module 2 routing cleanly; last 50–100 points depend on Hard-tier precision.");
+  } else {
+    verdictParts.push("On track for Hard Module 2 cutoffs, with recoverable points in Medium/Hard accuracy.");
+  }
+  if (weakDom) {
+    verdictParts.push(`Biggest bottleneck: ${weakDom.name} (${weakDom.accuracy_pct}% accuracy).`);
+  }
+  if (pacingDragPts > 0) {
+    verdictParts.push(`Slow pacing trims ~${pacingDragPts} pts — drill Desmos shortcuts & 2-pass skipping.`);
+  }
+
+  return {
+    ready: true,
+    confidence,
+    sample_size: sampleSize,
+    score_low: scoreLow,
+    score_mid: rawMid,
+    score_high: scoreHigh,
+    rw_est: rwEst,
+    math_est: mathEst,
+    rw_routing: rw.routing,
+    math_routing: math.routing,
+    pacing_drag_pts: pacingDragPts,
+    verdict: verdictParts.join(" "),
+  };
+}
+
 // -------------------- Dashboard & Deep Analytics --------------------
 
 export function computeDashboard(state = loadState()): DashboardData {
@@ -617,6 +761,10 @@ export function computeDashboard(state = loadState()): DashboardData {
     ? state.attempts.filter((a) => a.attempted_at > lastExport).length
     : state.attempts.length;
 
+  const rwAvgSec = rwTimes.length ? +(rwTimes.reduce((s, v) => s + v, 0) / rwTimes.length).toFixed(1) : null;
+  const mathAvgSec = mathTimes.length ? +(mathTimes.reduce((s, v) => s + v, 0) / mathTimes.length).toFixed(1) : null;
+  const honestProjection = computeHonestProjection(state, domains, qById, rwAvgSec, mathAvgSec);
+
   return {
     scores: { rw_score, math_score, total_score },
     baseline: {
@@ -637,12 +785,13 @@ export function computeDashboard(state = loadState()): DashboardData {
     domains,
     archetype_stats,
     pacing_summary: {
-      rw_avg_sec: rwTimes.length ? +(rwTimes.reduce((s, v) => s + v, 0) / rwTimes.length).toFixed(1) : null,
+      rw_avg_sec: rwAvgSec,
       rw_target_sec: 71,
-      math_avg_sec: mathTimes.length ? +(mathTimes.reduce((s, v) => s + v, 0) / mathTimes.length).toFixed(1) : null,
+      math_avg_sec: mathAvgSec,
       math_target_sec: 95,
       slowest_archetypes,
     },
+    honest_projection: honestProjection,
     plan_summary: {
       current_day: currentDay,
       completed_tasks: completedTasks,
@@ -1250,6 +1399,13 @@ function selectQuestionsForSession(state: PersistedState, req: Record<string, un
   return { questions: picked, wrongPoolRetryIds, repeatedMeta };
 }
 
+const RW_DOMAIN_ORDER: Record<string, number> = {
+  craft_structure: 0,
+  info_ideas: 1,
+  standard_english: 2,
+  expression_ideas: 3,
+};
+
 function selectModuleMixLocal(
   state: PersistedState,
   section: SectionId,
@@ -1257,16 +1413,26 @@ function selectModuleMixLocal(
   excludeBluebook: boolean,
   includeNonOfficial: boolean,
   limit: number,
-  sources?: string[]
+  sources?: string[],
+  excludeIds?: Set<string>
 ): Question[] {
-  const pool = shuffle(
-    getActiveBank(state, { excludeBluebook, includeNonOfficial }).filter(
-      (q) => q.section === section && (!sources || sources.length === 0 || sources.includes(q.source))
-    )
+  const attemptedSet = new Set(state.attempts.filter((a) => a.user_answer?.trim()).map((a) => a.question_id));
+  const rawPool = getActiveBank(state, { excludeBluebook, includeNonOfficial }).filter(
+    (q) =>
+      q.section === section &&
+      (!sources || sources.length === 0 || sources.includes(q.source)) &&
+      (!excludeIds || !excludeIds.has(q.id))
   );
-  const easy = pool.filter((q) => q.difficulty === "Easy");
-  const med = pool.filter((q) => q.difficulty === "Medium");
-  const hard = pool.filter((q) => q.difficulty === "Hard");
+
+  // Shuffle within tier first, then prioritize: Unseen first, Official CB ahead of built-in
+  const pool = shuffle(rawPool).sort((a, b) => {
+    const seenDiff = (attemptedSet.has(a.id) ? 1 : 0) - (attemptedSet.has(b.id) ? 1 : 0);
+    if (seenDiff !== 0) return seenDiff;
+    const cbA = a.source === "college_board_qb" || a.source === "college_board_linear" ? 0 : 1;
+    const cbB = b.source === "college_board_qb" || b.source === "college_board_linear" ? 0 : 1;
+    return cbA - cbB;
+  });
+
   const want =
     targetMode === "module_1"
       ? ([["Easy", 0.35], ["Medium", 0.45], ["Hard", 0.2]] as const)
@@ -1274,15 +1440,36 @@ function selectModuleMixLocal(
       ? ([["Hard", 0.7], ["Medium", 0.3], ["Easy", 0]] as const)
       : ([["Easy", 0.65], ["Medium", 0.35], ["Hard", 0]] as const);
 
-  const buckets: Record<string, Question[]> = { Easy: easy, Medium: med, Hard: hard };
+  // Balance picks proportionally across section domains while hitting Easy/Medium/Hard quotas
+  const secDomains = SEED.domains.filter((d) => d.section === section);
+  const domQuotas = new Map<string, number>();
+  for (const d of secDomains) {
+    domQuotas.set(d.id, Math.max(1, Math.round((d.weight_pct / 100) * limit)));
+  }
+  const domPicked = new Map<string, number>();
+
   const picked: Question[] = [];
   const used = new Set<string>();
   for (const [d, frac] of want) {
-    const cnt = Math.round(limit * frac);
-    for (const q of buckets[d].slice(0, cnt)) {
-      if (!used.has(q.id)) {
+    let targetCnt = Math.round(limit * frac);
+    // Pass 1: respect domain quotas
+    for (const q of pool) {
+      if (targetCnt <= 0 || picked.length >= limit) break;
+      if (q.difficulty !== d || used.has(q.id)) continue;
+      if ((domPicked.get(q.domain_id) || 0) < (domQuotas.get(q.domain_id) || 99)) {
         picked.push(q);
         used.add(q.id);
+        domPicked.set(q.domain_id, (domPicked.get(q.domain_id) || 0) + 1);
+        targetCnt -= 1;
+      }
+    }
+    // Pass 2: fill any remaining difficulty quota
+    for (const q of pool) {
+      if (targetCnt <= 0 || picked.length >= limit) break;
+      if (q.difficulty === d && !used.has(q.id)) {
+        picked.push(q);
+        used.add(q.id);
+        targetCnt -= 1;
       }
     }
   }
@@ -1293,7 +1480,16 @@ function selectModuleMixLocal(
       used.add(q.id);
     }
   }
-  picked.sort((a, b) => (DIFF_RANK[a.difficulty] ?? 1) - (DIFF_RANK[b.difficulty] ?? 1));
+
+  if (section === "reading_writing") {
+    picked.sort(
+      (a, b) =>
+        (RW_DOMAIN_ORDER[a.domain_id] ?? 9) - (RW_DOMAIN_ORDER[b.domain_id] ?? 9) ||
+        (DIFF_RANK[a.difficulty] ?? 1) - (DIFF_RANK[b.difficulty] ?? 1)
+    );
+  } else {
+    picked.sort((a, b) => (DIFF_RANK[a.difficulty] ?? 1) - (DIFF_RANK[b.difficulty] ?? 1));
+  }
   return picked.slice(0, limit);
 }
 
@@ -1344,30 +1540,68 @@ export function createSessionLocal(req: Record<string, unknown>): ActiveSession 
 
   if (mode === "adaptive_mock") {
     const scale = String(req.mock_scale || "compact");
-    const rwPer = scale === "full" ? 27 : 10;
-    const rwM1 = selectModuleMixLocal(state, "reading_writing", "module_1", exBb, incNonOff, rwPer, sources);
-    if (rwM1.length === 0) {
-      throw new Error(
-        officialCbOnly
-          ? "No Reading & Writing Official College Board questions imported yet. Upload an R&W College Board PDF first."
-          : "No Reading & Writing questions available."
-      );
+    const scope = (req.adaptive_scope as "full" | "rw" | "math" | undefined) || "full";
+    if (scope === "math") {
+      const mathPer = scale === "full" ? 22 : 8;
+      const m1 = selectModuleMixLocal(state, "math", "module_1", exBb, incNonOff, mathPer, sources);
+      if (m1.length === 0) {
+        throw new Error(
+          officialCbOnly
+            ? "No Math Official College Board questions available."
+            : "No Math questions available."
+        );
+      }
+      const mIds = m1.map((q) => q.id);
+      cfg = {
+        stage: "math_m1",
+        adaptive_scope: "math",
+        mock_scale: scale,
+        stages: { math_m1: mIds, math_m2: [] },
+        question_ids: mIds,
+        rw_m2_hard: null,
+        math_m2_hard: null,
+        time_limit_sec: Math.round((scale === "full" ? 35 * 60 : 13 * 60) * timePressure),
+        time_pressure: timePressure,
+        sources,
+        official_cb_only: officialCbOnly,
+      };
+      title = title || (scale === "full" ? "Math-Only Adaptive SAT Test (44 Qs)" : "Compact Math Adaptive Test");
+      totalQ = mIds.length;
+    } else {
+      const rwPer = scale === "full" ? 27 : 10;
+      const rwM1 = selectModuleMixLocal(state, "reading_writing", "module_1", exBb, incNonOff, rwPer, sources);
+      if (rwM1.length === 0) {
+        throw new Error(
+          officialCbOnly
+            ? "No Reading & Writing Official College Board questions available."
+            : "No Reading & Writing questions available."
+        );
+      }
+      const rwIds = rwM1.map((q) => q.id);
+      cfg = {
+        stage: "rw_m1",
+        adaptive_scope: scope,
+        mock_scale: scale,
+        stages: { rw_m1: rwIds, rw_m2: [], math_m1: [], math_m2: [] },
+        question_ids: rwIds,
+        rw_m2_hard: null,
+        math_m2_hard: null,
+        time_limit_sec: Math.round((scale === "full" ? 32 * 60 : 12 * 60) * timePressure),
+        time_pressure: timePressure,
+        sources,
+        official_cb_only: officialCbOnly,
+      };
+      title =
+        title ||
+        (scope === "rw"
+          ? scale === "full"
+            ? "R&W-Only Adaptive SAT Test (54 Qs)"
+            : "Compact R&W Adaptive Test"
+          : scale === "full"
+          ? "Full Adaptive SAT Practice Test (98 Qs)"
+          : "Compact Adaptive SAT Test (36 Qs)");
+      totalQ = rwIds.length;
     }
-    const rwIds = rwM1.map((q) => q.id);
-    cfg = {
-      stage: "rw_m1",
-      mock_scale: scale,
-      stages: { rw_m1: rwIds, rw_m2: [], math_m1: [], math_m2: [] },
-      question_ids: rwIds,
-      rw_m2_hard: null,
-      math_m2_hard: null,
-      time_limit_sec: Math.round((scale === "full" ? 32 * 60 : 12 * 60) * timePressure),
-      time_pressure: timePressure,
-      sources,
-      official_cb_only: officialCbOnly,
-    };
-    title = title || (scale === "full" ? "Full Adaptive SAT Test" : "Compact Adaptive SAT Test");
-    totalQ = rwIds.length;
   } else if (mode === "module_1" || mode === "module_2_hard" || mode === "module_2_easy") {
     const sec = (req.section as SectionId) || "math";
     const defCnt = sec === "reading_writing" ? 27 : 22;
@@ -1590,37 +1824,62 @@ export function advanceModuleLocal(sessionId: string): ActiveSession {
   if (cfg.stage === "rw_m1") {
     const rw1 = stages.rw_m1 || [];
     const ok = rw1.filter((id) => attMap.get(id)?.is_correct).length;
-    const hard = rw1.length > 0 && ok / rw1.length >= 0.56;
+    const hard = rw1.length > 0 && ok / rw1.length >= 0.62;
     cfg.rw_m2_hard = hard;
-    const nextQs = selectModuleMixLocal(state, "reading_writing", hard ? "module_2_hard" : "module_2_easy", exBb, incNonOff, rwPer, sources)
-      .filter((q) => !rw1.includes(q.id));
+    const nextQs = selectModuleMixLocal(
+      state,
+      "reading_writing",
+      hard ? "module_2_hard" : "module_2_easy",
+      exBb,
+      incNonOff,
+      rwPer,
+      sources,
+      new Set(cfg.question_ids)
+    );
     stages.rw_m2 = nextQs.map((q) => q.id);
     cfg.stage = "rw_m2";
     cfg.stages = stages;
     cfg.question_ids = [...cfg.question_ids, ...stages.rw_m2];
     cfg.time_limit_sec = Math.round((scale === "full" ? 32 * 60 : 12 * 60) * tp);
-    routingMsg = `R&W Module 1: ${ok}/${rw1.length} -> Routed to ${hard ? "Hard" : "Standard"} Module 2`;
-  } else if (cfg.stage === "rw_m2") {
-    const math1 = selectModuleMixLocal(state, "math", "module_1", exBb, incNonOff, mathPer, sources);
+    routingMsg = `R&W Module 1: ${ok}/${rw1.length} (${rw1.length ? Math.round((ok / rw1.length) * 100) : 0}%) -> Routed to ${hard ? "Hard" : "Standard"} Module 2`;
+  } else if (cfg.stage === "rw_m2" && cfg.adaptive_scope !== "rw") {
+    const math1 = selectModuleMixLocal(
+      state,
+      "math",
+      "module_1",
+      exBb,
+      incNonOff,
+      mathPer,
+      sources,
+      new Set(cfg.question_ids)
+    );
     stages.math_m1 = math1.map((q) => q.id);
     cfg.stage = "math_m1";
     cfg.stages = stages;
     cfg.question_ids = [...cfg.question_ids, ...stages.math_m1];
     cfg.time_limit_sec = Math.round((scale === "full" ? 35 * 60 : 13 * 60) * tp);
-    routingMsg = "Moving into Math Module 1";
+    routingMsg = "Starting Math Module 1";
   } else if (cfg.stage === "math_m1") {
     const m1 = stages.math_m1 || [];
     const ok = m1.filter((id) => attMap.get(id)?.is_correct).length;
-    const hard = m1.length > 0 && ok / m1.length >= 0.58;
+    const hard = m1.length > 0 && ok / m1.length >= 0.64;
     cfg.math_m2_hard = hard;
-    const nextQs = selectModuleMixLocal(state, "math", hard ? "module_2_hard" : "module_2_easy", exBb, incNonOff, mathPer, sources)
-      .filter((q) => !m1.includes(q.id));
+    const nextQs = selectModuleMixLocal(
+      state,
+      "math",
+      hard ? "module_2_hard" : "module_2_easy",
+      exBb,
+      incNonOff,
+      mathPer,
+      sources,
+      new Set(cfg.question_ids)
+    );
     stages.math_m2 = nextQs.map((q) => q.id);
     cfg.stage = "math_m2";
     cfg.stages = stages;
     cfg.question_ids = [...cfg.question_ids, ...stages.math_m2];
     cfg.time_limit_sec = Math.round((scale === "full" ? 35 * 60 : 13 * 60) * tp);
-    routingMsg = `Math Module 1: ${ok}/${m1.length} -> Routed to ${hard ? "Hard" : "Standard"} Module 2`;
+    routingMsg = `Math Module 1: ${ok}/${m1.length} (${m1.length ? Math.round((ok / m1.length) * 100) : 0}%) -> Routed to ${hard ? "Hard" : "Standard"} Module 2`;
   }
 
   sess.total_questions = cfg.question_ids.length;
@@ -1641,14 +1900,20 @@ export function completeSessionLocal(sessionId: string): ActiveSession {
 
   if (sess.mode === "adaptive_mock" && sess.config.stages) {
     const st = sess.config.stages;
+    const scope = sess.config.adaptive_scope || "full";
     const cnt = (ids: string[]) => [ids.filter((id) => attMap.get(id)?.is_correct).length, ids.length];
     const [rw1Ok, rw1Tot] = cnt(st.rw_m1 || []);
     const [rw2Ok, rw2Tot] = cnt(st.rw_m2 || []);
     const [m1Ok, m1Tot] = cnt(st.math_m1 || []);
     const [m2Ok, m2Tot] = cnt(st.math_m2 || []);
-    sess.projected_rw = scoreSection(rw1Ok, rw1Tot, rw2Ok, rw2Tot, Boolean(sess.config.rw_m2_hard));
-    sess.projected_math = scoreSection(m1Ok, m1Tot, m2Ok, m2Tot, Boolean(sess.config.math_m2_hard));
-    sess.projected_total = sess.projected_rw + sess.projected_math;
+    sess.projected_rw =
+      scope === "math" || rw1Tot === 0 ? null : scoreSection(rw1Ok, rw1Tot, rw2Ok, rw2Tot, Boolean(sess.config.rw_m2_hard));
+    sess.projected_math =
+      scope === "rw" || m1Tot === 0 ? null : scoreSection(m1Ok, m1Tot, m2Ok, m2Tot, Boolean(sess.config.math_m2_hard));
+    sess.projected_total =
+      sess.projected_rw !== null && sess.projected_math !== null
+        ? sess.projected_rw + sess.projected_math
+        : sess.projected_rw || sess.projected_math;
   } else {
     if (sess.mode === "module_1" && sess.config.question_ids.length > 0) {
       const cutoff = sess.config.section === "reading_writing" ? 0.56 : 0.58;

@@ -24,3 +24,4 @@ sat_qbank*
 questionbank-export*
 *.jsonl
 *.jsonl.gz
+frontend/public/cb_pack/

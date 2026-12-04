@@ -20,10 +20,11 @@ import {
   RefreshCw,
   RotateCcw,
   Sparkles,
+  Wand2,
   XCircle,
   Zap,
 } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { AiTutorDrawer } from "../components/AiTutorDrawer";
 import { ComprehensiveExplanation } from "../components/ComprehensiveExplanation";
@@ -34,6 +35,7 @@ import { ModalDialog } from "../components/ModalDialog";
 import { OfficialFormulaSheet } from "../components/OfficialFormulaSheet";
 import { PdfCropCanvas } from "../components/PdfCropCanvas";
 import { notifyExtensionActiveQuestion, sendPromptToGeminiWeb } from "../lib/geminiBridge";
+import { resolveMediaSrc } from "../lib/mediaUrl";
 import type { ActiveSession, ArchetypeDef, ConfidenceRating, DesmosTrick, DomainMastery, Question, SolveMethod } from "../types";
 
 interface ExamRunnerViewProps {
@@ -42,9 +44,13 @@ interface ExamRunnerViewProps {
   desmosTricks?: DesmosTrick[];
   domains?: DomainMastery[];
   focusMode: boolean;
+  includeNonOfficial?: boolean;
+  onToggleNonOfficial?: (enabled: boolean) => Promise<void>;
   onToggleFocusMode: () => void;
   onSessionUpdate: (s: ActiveSession) => void;
   onSwitchFilter?: (opts: Record<string, unknown>) => void;
+  onDrillSimilar?: (q: Question, count?: number) => void;
+  onOpenTricksGuide?: () => void;
   onComplete: () => void;
   onExit: () => void;
   onNotify: (msg: string) => void;
@@ -85,14 +91,21 @@ export function ExamRunnerView({
   desmosTricks = [],
   domains = [],
   focusMode,
+  includeNonOfficial = false,
+  onToggleNonOfficial,
   onToggleFocusMode,
   onSessionUpdate,
   onSwitchFilter,
+  onDrillSimilar,
+  onOpenTricksGuide,
   onComplete,
   onExit,
   onNotify,
 }: ExamRunnerViewProps) {
   const initialDesmos = loadDesmosPrefs();
+  const splitWorkspaceRef = useRef<HTMLDivElement | null>(null);
+  const [isDraggingSplit, setIsDraggingSplit] = useState(false);
+  const [breakSecondsLeft, setBreakSecondsLeft] = useState<number | null>(null);
   const [queue, setQueue] = useState<Question[]>(session.questions || []);
   const [idx, setIdx] = useState(0);
   const [draftAnswer, setDraftAnswer] = useState("");
@@ -117,7 +130,7 @@ export function ExamRunnerView({
   const [filterArchetype, setFilterArchetype] = useState<string>(
     session.config?.filter_snapshot?.archetype_codes?.[0] || ""
   );
-  const [filterPool, setFilterPool] = useState<"smart" | "wrong" | "cb_only" | "unseen">(
+  const [filterPool, setFilterPool] = useState<"smart" | "wrong" | "cb_only" | "unseen" | "all_non_official">(
     session.config?.filter_snapshot?.only_missed
       ? "wrong"
       : session.config?.filter_snapshot?.official_cb_only
@@ -224,13 +237,33 @@ export function ExamRunnerView({
   }, [q?.id, idx, session.id]);
 
   useEffect(() => {
-    if (isCompleted) return;
+    if (!isDraggingSplit) return;
+    const onMove = (e: PointerEvent) => {
+      const rect = splitWorkspaceRef.current?.getBoundingClientRect();
+      if (!rect || rect.width <= 0) return;
+      const rightPct = ((rect.right - e.clientX) / rect.width) * 100;
+      const clamped = Math.round(Math.min(70, Math.max(30, rightPct)));
+      setSplitWidthPct(clamped);
+    };
+    const onUp = () => setIsDraggingSplit(false);
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+    return () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+    };
+  }, [isDraggingSplit]);
+
+  useEffect(() => {
+    if (isCompleted || breakSecondsLeft !== null) return;
     const t = setInterval(() => {
       setElapsedSec((s) => s + 1);
       setQuestionSec((s) => s + 1);
     }, 1000);
     return () => clearInterval(t);
-  }, [isCompleted]);
+  }, [isCompleted, breakSecondsLeft]);
 
   const timeLimit = session.config?.time_limit_sec;
   const remainingSec = timeLimit ? Math.max(0, timeLimit - elapsedSec) : null;
@@ -425,6 +458,29 @@ export function ExamRunnerView({
     }
   };
 
+  const proceedToNextAdaptiveModule = useCallback(async () => {
+    setBreakSecondsLeft(null);
+    try {
+      const nextSess = await api.advanceModule(session.id);
+      onSessionUpdate(nextSess);
+      if (nextSess.routing_message) onNotify(nextSess.routing_message);
+      setElapsedSec(0);
+      setIdx(queue.length);
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : "Failed to advance module");
+    }
+  }, [session.id, queue.length, onSessionUpdate, onNotify]);
+
+  useEffect(() => {
+    if (breakSecondsLeft === null) return;
+    if (breakSecondsLeft <= 0) {
+      void proceedToNextAdaptiveModule();
+      return;
+    }
+    const timer = setTimeout(() => setBreakSecondsLeft((s) => (s !== null ? s - 1 : null)), 1000);
+    return () => clearTimeout(timer);
+  }, [breakSecondsLeft, proceedToNextAdaptiveModule]);
+
   const handleNextOrModule = useCallback(async () => {
     if (!q) return;
     if (!isCompleted && draftAnswer && !session.attempts[q.id]?.user_answer) {
@@ -436,16 +492,14 @@ export function ExamRunnerView({
       return;
     }
 
-    if (session.mode === "adaptive_mock" && stageName !== "math_m2") {
-      try {
-        const nextSess = await api.advanceModule(session.id);
-        onSessionUpdate(nextSess);
-        if (nextSess.routing_message) onNotify(nextSess.routing_message);
-        setElapsedSec(0);
-        setIdx(queue.length);
-      } catch (err) {
-        onNotify(err instanceof Error ? err.message : "Failed to advance module");
+    const isFinalAdaptiveStage =
+      stageName === "math_m2" || (session.config?.adaptive_scope === "rw" && stageName === "rw_m2");
+    if (session.mode === "adaptive_mock" && !isFinalAdaptiveStage) {
+      if (stageName === "rw_m2" && session.config?.adaptive_scope !== "rw") {
+        setBreakSecondsLeft(600);
+        return;
       }
+      await proceedToNextAdaptiveModule();
       return;
     }
 
@@ -457,7 +511,7 @@ export function ExamRunnerView({
     } catch (err) {
       onNotify(err instanceof Error ? err.message : "Failed to finish session");
     }
-  }, [q, isCompleted, draftAnswer, session, persistAttempt, idx, queue.length, stageName, onSessionUpdate, onNotify, elapsedSec, onComplete]);
+  }, [q, isCompleted, draftAnswer, session, persistAttempt, idx, queue.length, stageName, proceedToNextAdaptiveModule, onSessionUpdate, onNotify, elapsedSec, onComplete]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -550,7 +604,10 @@ export function ExamRunnerView({
   const currentHighlights = highlightsByQ[q.id] || [];
   const isSplitDesmosActive = showDesmos && desmosLayout === "split";
   const hasPdfStem = Boolean(q.pdf_ref && q.pdf_ref.stem_spans.length > 0);
-  const hideRedundantPromptText = Boolean(hasPdfStem && showPdfCrop && q.pdf_ref?.has_vector_math);
+  const hideRedundantPromptText = Boolean(
+    showPdfCrop &&
+      ((hasPdfStem && q.pdf_ref?.has_vector_math) || (q.section === "math" && q.has_visual && Boolean(q.image_path)))
+  );
   const isWrongPoolRetry = Boolean(session.config?.wrong_pool_retry_ids?.includes(q.id));
   const repeatInfo = session.config?.repeated_meta?.[q.id];
 
@@ -697,27 +754,41 @@ export function ExamRunnerView({
 
             <select
               className="select"
-              style={{ maxWidth: "210px" }}
+              style={{ maxWidth: "240px" }}
               value={filterPool}
-              onChange={(e) => setFilterPool(e.target.value as "smart" | "wrong" | "cb_only" | "unseen")}
+              onChange={(e) =>
+                setFilterPool(e.target.value as "smart" | "wrong" | "cb_only" | "unseen" | "all_non_official")
+              }
               aria-label="Filter question pool"
             >
-              <option value="smart">Smart (Unseen + Wrong Retries)</option>
+              <option value="smart">Smart (CB + Built-In + Wrong Retries)</option>
+              <option value="cb_only">Official CB Only</option>
+              <option value="all_non_official">All + Non-Official Hard &amp; Generated</option>
               <option value="wrong">Wrong Pool Only</option>
-              <option value="cb_only">Official CB Imported Only</option>
               <option value="unseen">Unseen Only</option>
             </select>
 
             <button
               type="button"
               className="btn btn-primary btn-sm"
-              onClick={() => {
+              onClick={async () => {
+                if (filterPool === "all_non_official" && !includeNonOfficial && onToggleNonOfficial) {
+                  await onToggleNonOfficial(true);
+                }
                 const domainLabel = domains.find((d) => d.id === filterDomain)?.name;
                 const archLabel = archetypes.find((a) => a.code === filterArchetype)?.name;
                 const labelParts = [
                   filterDifficulty || "",
                   archLabel || domainLabel || (filterSection === "math" ? "Math" : filterSection === "reading_writing" ? "Reading & Writing" : "Mixed"),
-                  filterPool === "wrong" ? "Wrong Pool" : filterPool === "cb_only" ? "Official CB" : filterPool === "unseen" ? "Unseen" : "Drill",
+                  filterPool === "wrong"
+                    ? "Wrong Pool"
+                    : filterPool === "cb_only"
+                      ? "Official CB"
+                      : filterPool === "all_non_official"
+                        ? "All + Hard"
+                        : filterPool === "unseen"
+                          ? "Unseen"
+                          : "Drill",
                 ].filter(Boolean);
                 onSwitchFilter({
                   mode: filterPool === "wrong" ? "mistake_review" : "practice",
@@ -730,6 +801,7 @@ export function ExamRunnerView({
                   only_missed: filterPool === "wrong",
                   only_unseen: filterPool === "unseen",
                   official_cb_only: filterPool === "cb_only",
+                  ...(filterPool === "all_non_official" ? { include_non_official: true } : {}),
                 });
                 setShowFilters(false);
               }}
@@ -752,27 +824,82 @@ export function ExamRunnerView({
         </div>
       )}
 
+      {/* Optional 10-Minute SAT Section Break Between R&W and Math */}
+      {breakSecondsLeft !== null && (
+        <div className="card" style={{ borderColor: "var(--brand-primary)", background: "var(--cb-blue-soft)", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "12px" }}>
+          <div>
+            <span className="pill pill-blue">Optional Digital SAT Break</span>
+            <h2 style={{ margin: "6px 0 4px", fontSize: "1.1rem" }}>
+              R&amp;W Complete — Math Section Next ({formatClock(breakSecondsLeft)} left)
+            </h2>
+            <p style={{ margin: 0, fontSize: "0.86rem", color: "var(--text-secondary)" }}>
+              In real Bluebook tests you get a 10-minute break before Math Module 1. Rest a minute or start Math right away.
+            </p>
+          </div>
+          <button type="button" className="btn btn-primary" onClick={() => void proceedToNextAdaptiveModule()}>
+            Skip Break &amp; Start Math Module 1 →
+          </button>
+        </div>
+      )}
+
       {/* Completion Summary */}
       {isCompleted && (
-        <div className="card" style={{ borderColor: "var(--brand-primary)", background: "var(--cb-blue-soft)" }}>
+        <div className="card" style={{ borderColor: "var(--brand-primary)", background: "var(--cb-blue-soft)", display: "flex", flexDirection: "column", gap: "10px" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "12px" }}>
             <div>
-              <strong style={{ fontSize: "1.06rem" }}>
+              <strong style={{ fontSize: "1.08rem" }}>
                 Completed: {session.correct_count}/{session.total_questions} Correct
-                {session.projected_total ? ` · Score Estimate: ${session.projected_total} (R&W ${session.projected_rw} | Math ${session.projected_math})` : ""}
+                {session.projected_total
+                  ? ` · Scaled Score: ${session.projected_total}${
+                      session.projected_rw && session.projected_math
+                        ? ` (R&W ${session.projected_rw} | Math ${session.projected_math})`
+                        : session.projected_rw
+                        ? ` (R&W ${session.projected_rw})`
+                        : session.projected_math
+                        ? ` (Math ${session.projected_math})`
+                        : ""
+                    }`
+                  : ""}
               </strong>
               {session.routing_message && (
                 <div style={{ fontSize: "0.86rem", fontWeight: 650, color: "var(--brand-primary)", marginTop: "4px" }}>
                   {session.routing_message}
                 </div>
               )}
-              <div style={{ fontSize: "0.83rem", color: "var(--text-secondary)", marginTop: "2px" }}>
-                Missed questions are queued in Mistakes for spaced review, and timing stats updated in Analytics.
+              {session.mode === "adaptive_mock" && (
+                <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", marginTop: "6px" }}>
+                  {session.config.rw_m2_hard !== null && session.config.rw_m2_hard !== undefined && (
+                    <span className={`pill ${session.config.rw_m2_hard ? "pill-easy" : "pill-medium"}`}>
+                      R&amp;W Module 2: {session.config.rw_m2_hard ? "Hard Tier" : "Standard (Cap ~600)"}
+                    </span>
+                  )}
+                  {session.config.math_m2_hard !== null && session.config.math_m2_hard !== undefined && (
+                    <span className={`pill ${session.config.math_m2_hard ? "pill-easy" : "pill-medium"}`}>
+                      Math Module 2: {session.config.math_m2_hard ? "Hard Tier" : "Standard (Cap ~600)"}
+                    </span>
+                  )}
+                </div>
+              )}
+              <div style={{ fontSize: "0.83rem", color: "var(--text-secondary)", marginTop: "4px" }}>
+                Missed questions are queued in Wrong Pool automatically, and timing/honest score estimates updated.
               </div>
             </div>
-            <button type="button" className="btn btn-ai" onClick={() => void launchDebrief()}>
-              <Sparkles size={14} /> Debrief This Session in AI
-            </button>
+            <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+              {(() => {
+                const missedQ = queue.find((item) => session.attempts[item.id] && !session.attempts[item.id].is_correct);
+                return (
+                  missedQ &&
+                  onDrillSimilar && (
+                    <button type="button" className="btn btn-primary" onClick={() => onDrillSimilar(missedQ, 5)}>
+                      <Wand2 size={14} /> Drill 5 Similar on First Missed ({missedQ.archetype_code || "Topic"})
+                    </button>
+                  )
+                );
+              })()}
+              <button type="button" className="btn btn-ai" onClick={() => void launchDebrief()}>
+                <Sparkles size={14} /> Debrief in AI
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -798,10 +925,11 @@ export function ExamRunnerView({
       )}
 
       <div
+        ref={splitWorkspaceRef}
         className={isSplitDesmosActive ? "runner-desmos-workspace" : hasSplitPassage ? "runner-split" : "runner-single"}
         style={
           isSplitDesmosActive
-            ? { gridTemplateColumns: `minmax(0, ${100 - splitWidthPct}%) minmax(340px, ${splitWidthPct}%)` }
+            ? { gridTemplateColumns: `minmax(0, ${100 - splitWidthPct}%) 10px minmax(300px, ${splitWidthPct}%)` }
             : undefined
         }
       >
@@ -906,7 +1034,7 @@ export function ExamRunnerView({
               {q.has_visual && showPdfCrop ? (
                 <div>
                   <img
-                    src={`/api/media/${encodeURIComponent(q.image_path)}`}
+                    src={resolveMediaSrc(q.image_path)}
                     alt={`Figure for question ${q.id}`}
                     style={{ maxWidth: "100%", borderRadius: "8px", border: "1px solid var(--border-subtle)" }}
                   />
@@ -1143,6 +1271,8 @@ export function ExamRunnerView({
                   setAiDrawerMode("explain");
                   setShowAiDrawer(true);
                 }}
+                onDrillSimilar={onDrillSimilar}
+                onOpenTricksGuide={onOpenTricksGuide}
               />
 
               {!currentFeedback.is_correct && (
@@ -1168,15 +1298,29 @@ export function ExamRunnerView({
         </div>
 
         {isSplitDesmosActive && (
-          <DesmosDrawer
-            open={showDesmos}
-            onClose={() => setShowDesmos(false)}
-            expressions={customDesmosExprs || q.desmos_expressions}
-            layout="split"
-            onToggleLayout={() => setDesmosLayout("floating")}
-            splitWidthPct={splitWidthPct}
-            onChangeSplitWidth={setSplitWidthPct}
-          />
+          <>
+            <div
+              className={`split-drag-handle ${isDraggingSplit ? "dragging" : ""}`}
+              role="separator"
+              aria-orientation="vertical"
+              aria-label="Drag to resize Desmos split panel"
+              title="Drag left or right to resize Desmos"
+              onPointerDown={(e) => {
+                e.preventDefault();
+                setIsDraggingSplit(true);
+              }}
+            />
+            <DesmosDrawer
+              open={showDesmos}
+              onClose={() => setShowDesmos(false)}
+              expressions={customDesmosExprs || q.desmos_expressions}
+              layout="split"
+              onToggleLayout={() => setDesmosLayout("floating")}
+              splitWidthPct={splitWidthPct}
+              onChangeSplitWidth={setSplitWidthPct}
+              isDragging={isDraggingSplit}
+            />
+          </>
         )}
       </div>
 

@@ -1,6 +1,7 @@
-import { BookOpen, Calculator, Check, Copy, Eye, Lightbulb, Sparkles, Timer } from "lucide-react";
+import { BookOpen, Calculator, Check, ChevronDown, ChevronUp, Copy, Eye, Lightbulb, Sparkles, Timer, Wand2 } from "lucide-react";
 import { useState } from "react";
 import { buildRichExplanation } from "../lib/explanationEnricher";
+import { resolveMediaSrc } from "../lib/mediaUrl";
 import type { ArchetypeDef, DesmosTrick, Question } from "../types";
 import { MathText } from "./MathText";
 import { PdfCropCanvas } from "./PdfCropCanvas";
@@ -22,6 +23,8 @@ interface ComprehensiveExplanationProps {
   compact?: boolean;
   onOpenDesmos?: (expressions?: string[]) => void;
   onAskAi?: () => void;
+  onDrillSimilar?: (q: Question, count?: number) => void;
+  onOpenTricksGuide?: () => void;
 }
 
 export function ComprehensiveExplanation({
@@ -41,6 +44,8 @@ export function ComprehensiveExplanation({
   compact = false,
   onOpenDesmos,
   onAskAi,
+  onDrillSimilar,
+  onOpenTricksGuide,
 }: ComprehensiveExplanationProps) {
   const effectiveQ: Question = {
     ...question,
@@ -62,8 +67,10 @@ export function ComprehensiveExplanation({
   const rich = buildRichExplanation(effectiveQ, archetypes, desmosTricks, timeSpentSec);
   const hasPdfRat = Boolean(question.pdf_ref && question.pdf_ref.rationale_spans.length > 0);
   const [showPdfRat, setShowPdfRat] = useState(
-    Boolean(hasPdfRat && (question.pdf_ref?.has_vector_math || question.has_visual))
+    Boolean(!compact && hasPdfRat && (question.pdf_ref?.has_vector_math || question.has_visual))
   );
+  const [showTraps, setShowTraps] = useState(false);
+  const [showGeneralDropdown, setShowGeneralDropdown] = useState(false);
   const [copiedExpr, setCopiedExpr] = useState<string | null>(null);
 
   const copyExpr = async (expr: string) => {
@@ -138,6 +145,11 @@ export function ComprehensiveExplanation({
               <Eye size={12} /> {showPdfRat ? "Hide Original PDF Solution" : "Show Original PDF Solution"}
             </button>
           )}
+          {onDrillSimilar && (
+            <button type="button" className="btn btn-sm btn-primary" onClick={() => onDrillSimilar(effectiveQ, 5)}>
+              <Wand2 size={12} /> Generate 5 Similar
+            </button>
+          )}
           {onAskAi && (
             <button type="button" className="btn btn-sm btn-ai" onClick={onAskAi}>
               <Sparkles size={12} /> Ask AI Tutor
@@ -157,7 +169,7 @@ export function ComprehensiveExplanation({
 
       {question.rationale_image_path && (
         <img
-          src={`/api/media/${encodeURIComponent(question.rationale_image_path)}`}
+          src={resolveMediaSrc(question.rationale_image_path)}
           alt={`Rationale graphic for ${question.id}`}
           style={{ maxWidth: "100%", borderRadius: "8px", border: "1px solid var(--border-subtle)" }}
         />
@@ -196,31 +208,51 @@ export function ComprehensiveExplanation({
         </div>
       )}
 
-      {/* Why Every Other Choice Is Wrong */}
+      {/* Why Every Other Choice Is Wrong (Collapsible to avoid clutter) */}
       {distractorEntries.length > 0 && (
         <div
           className="card"
           style={{
-            padding: "12px 14px",
+            padding: "10px 14px",
             background: "var(--bg-surface)",
             borderColor: "var(--border-subtle)",
           }}
         >
-          <div style={{ fontSize: "0.78rem", fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.04em", color: "var(--text-secondary)", marginBottom: "6px" }}>
-            Why Other Choices Are Wrong
-          </div>
-          <div style={{ display: "flex", flexDirection: "column", gap: "6px", fontSize: "0.86rem" }}>
-            {distractorEntries.map(([lbl, why]) => (
-              <div key={lbl} style={{ paddingLeft: "10px", borderLeft: "2px solid var(--border-strong)" }}>
-                <MathText text={`**${lbl}:** ${why}`} />
-              </div>
-            ))}
-          </div>
+          <button
+            type="button"
+            onClick={() => setShowTraps((v) => !v)}
+            aria-expanded={showTraps}
+            style={{
+              width: "100%",
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              background: "transparent",
+              border: 0,
+              padding: 0,
+              cursor: "pointer",
+              color: "var(--text-primary)",
+            }}
+          >
+            <span style={{ fontSize: "0.78rem", fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.04em", color: "var(--text-secondary)" }}>
+              Why Other Choices Are Wrong ({distractorEntries.length})
+            </span>
+            {showTraps ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+          </button>
+          {showTraps && (
+            <div style={{ display: "flex", flexDirection: "column", gap: "6px", fontSize: "0.86rem", marginTop: "8px" }}>
+              {distractorEntries.map(([lbl, why]) => (
+                <div key={lbl} style={{ paddingLeft: "10px", borderLeft: "2px solid var(--border-strong)" }}>
+                  <MathText text={`**${lbl}:** ${why}`} />
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
-      {/* Desmos Walkthrough & How to Read Output */}
-      {question.section === "math" && (rich.desmosTip || rich.desmosExpressions.length > 0 || rich.conceptRule?.desmosReadGuide) && (
+      {/* Desmos Quick Expressions */}
+      {question.section === "math" && (rich.desmosTip || rich.desmosExpressions.length > 0) && (
         <div
           className="card"
           style={{
@@ -234,7 +266,7 @@ export function ComprehensiveExplanation({
         >
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
             <strong style={{ fontSize: "0.88rem", color: "var(--brand-primary)", display: "inline-flex", alignItems: "center", gap: "6px" }}>
-              <Calculator size={14} /> Desmos Setup &amp; How to Read the Output
+              <Calculator size={14} /> Desmos Shortcut
             </strong>
             {onOpenDesmos && (
               <button type="button" className="btn btn-sm btn-primary" onClick={() => onOpenDesmos(rich.desmosExpressions)}>
@@ -243,20 +275,6 @@ export function ComprehensiveExplanation({
             )}
           </div>
           {rich.desmosTip && <MathText text={rich.desmosTip} />}
-          {rich.conceptRule?.desmosReadGuide && (
-            <div
-              style={{
-                padding: "9px 11px",
-                borderRadius: "var(--radius-sm)",
-                background: "var(--cb-blue-soft)",
-                fontSize: "0.85rem",
-                lineHeight: 1.55,
-              }}
-            >
-              <strong style={{ color: "var(--brand-primary)" }}>Which Number Is the Answer in Desmos? </strong>
-              {rich.conceptRule.desmosReadGuide}
-            </div>
-          )}
           {rich.desmosExpressions.length > 0 && (
             <div style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
               {rich.desmosExpressions.map((expr, idx) => (
@@ -275,57 +293,109 @@ export function ComprehensiveExplanation({
         </div>
       )}
 
-      {/* Rules, Conditions & Reusable Logic for Solving Similar Questions */}
-      {(rich.conceptRule || rich.archetype) && (!compact || isCorrect === false) && (
+      {/* Expandable Dropdown: How to Generally Solve Similar Questions, Tricks & Rules */}
+      {(rich.conceptRule || rich.archetype) && (
         <div
           className="card"
           style={{
-            padding: "12px 14px",
+            padding: "11px 14px",
             background: "var(--bg-surface)",
-            borderColor: "var(--border-subtle)",
-            fontSize: "0.86rem",
-            lineHeight: 1.58,
+            borderColor: isCorrect === false ? "var(--brand-primary)" : "var(--border-subtle)",
             display: "flex",
             flexDirection: "column",
-            gap: "8px",
+            gap: "10px",
           }}
         >
-          <div style={{ fontWeight: 720, fontSize: "0.9rem", display: "flex", alignItems: "center", gap: "6px", color: "var(--text-primary)" }}>
-            <BookOpen size={15} color="var(--brand-primary)" />
-            Rules &amp; Logic: {rich.conceptRule?.ruleTitle || `${rich.archetype?.code} · ${rich.archetype?.name}`}
-          </div>
+          <button
+            type="button"
+            onClick={() => setShowGeneralDropdown((v) => !v)}
+            aria-expanded={showGeneralDropdown}
+            style={{
+              width: "100%",
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              gap: "8px",
+              background: "transparent",
+              border: 0,
+              padding: 0,
+              cursor: "pointer",
+              textAlign: "left",
+              color: "var(--text-primary)",
+            }}
+          >
+            <span style={{ fontWeight: 720, fontSize: "0.9rem", display: "inline-flex", alignItems: "center", gap: "6px" }}>
+              <BookOpen size={15} color="var(--brand-primary)" />
+              How to Generally Solve Similar Questions, Tricks &amp; Rules
+            </span>
+            <span className="pill" style={{ fontSize: "0.74rem", display: "inline-flex", alignItems: "center", gap: "4px" }}>
+              {rich.archetype?.code || "Rule"} {showGeneralDropdown ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+            </span>
+          </button>
 
-          {rich.conceptRule ? (
-            <>
-              <div>
-                <strong>When &amp; how to use this rule:</strong> {rich.conceptRule.whenAndHow}
-              </div>
-              <div>
-                <strong>How to solve ANY similar question:</strong>
-                <ol style={{ margin: "4px 0 0", paddingLeft: "20px", display: "flex", flexDirection: "column", gap: "4px" }}>
-                  {rich.conceptRule.solveBlueprint.map((step, i) => (
-                    <li key={i}>{step}</li>
-                  ))}
-                </ol>
-              </div>
-            </>
-          ) : rich.archetype ? (
-            <>
-              <div>
-                <strong>How to spot:</strong> <MathText text={rich.archetype.how_to_spot} />
-              </div>
-              <div>
-                <strong>Fastest method:</strong> <MathText text={rich.archetype.method} />
-              </div>
-            </>
-          ) : null}
+          {showGeneralDropdown && (
+            <div style={{ display: "flex", flexDirection: "column", gap: "10px", paddingTop: "8px", borderTop: "1px solid var(--border-subtle)", fontSize: "0.87rem", lineHeight: 1.6 }}>
+              {rich.conceptRule ? (
+                <>
+                  <div>
+                    <strong>Rule ({rich.conceptRule.ruleTitle}):</strong> {rich.conceptRule.whenAndHow}
+                  </div>
+                  <div>
+                    <strong>General Step-by-Step Playbook:</strong>
+                    <ol style={{ margin: "4px 0 0", paddingLeft: "20px", display: "flex", flexDirection: "column", gap: "4px" }}>
+                      {rich.conceptRule.solveBlueprint.map((step, i) => (
+                        <li key={i}>{step}</li>
+                      ))}
+                    </ol>
+                  </div>
+                  {rich.conceptRule.desmosReadGuide && (
+                    <div
+                      style={{
+                        padding: "9px 11px",
+                        borderRadius: "var(--radius-sm)",
+                        background: "var(--cb-blue-soft)",
+                        fontSize: "0.85rem",
+                      }}
+                    >
+                      <strong style={{ color: "var(--brand-primary)" }}>Which Number Is the Answer in Desmos? </strong>
+                      {rich.conceptRule.desmosReadGuide}
+                    </div>
+                  )}
+                </>
+              ) : rich.archetype ? (
+                <>
+                  <div>
+                    <strong>How to spot:</strong> <MathText text={rich.archetype.how_to_spot} />
+                  </div>
+                  <div>
+                    <strong>Fastest method:</strong> <MathText text={rich.archetype.method} />
+                  </div>
+                </>
+              ) : null}
 
-          {rich.archetype?.main_trap && (
-            <div style={{ display: "flex", alignItems: "flex-start", gap: "6px", color: "var(--warning)" }}>
-              <Lightbulb size={15} style={{ flexShrink: 0, marginTop: "2px" }} />
-              <div>
-                <strong>Common trap to avoid:</strong> <MathText text={rich.archetype.main_trap} />
-              </div>
+              {rich.archetype?.main_trap && (
+                <div style={{ display: "flex", alignItems: "flex-start", gap: "6px", color: "var(--warning)" }}>
+                  <Lightbulb size={15} style={{ flexShrink: 0, marginTop: "2px" }} />
+                  <div>
+                    <strong>Top Trap to Avoid:</strong> <MathText text={rich.archetype.main_trap} />
+                  </div>
+                </div>
+              )}
+
+              {(onDrillSimilar || onOpenTricksGuide) && (
+                <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", paddingTop: "4px" }}>
+                  {onDrillSimilar && (
+                    <button type="button" className="btn btn-sm btn-primary" onClick={() => onDrillSimilar(effectiveQ, 5)}>
+                      <Wand2 size={13} /> Generate &amp; Drill 5 Similar Questions
+                    </button>
+                  )}
+                  {onOpenTricksGuide && (
+                    <button type="button" className="btn btn-sm" onClick={onOpenTricksGuide}>
+                      <BookOpen size={13} /> Open Full Tricks &amp; Desmos Guide
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
           )}
         </div>

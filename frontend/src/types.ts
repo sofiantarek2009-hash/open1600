@@ -194,6 +194,20 @@ export interface DashboardData {
     reason: string;
   }>;
   recent_sessions: SessionSummary[];
+  honest_projection?: {
+    ready: boolean;
+    confidence: "insufficient" | "early" | "moderate" | "high";
+    sample_size: number;
+    score_low: number;
+    score_mid: number;
+    score_high: number;
+    rw_est: number;
+    math_est: number;
+    rw_routing: "Hard Module 2" | "Borderline" | "Standard Module 2 (Cap ~600)" | "Untested";
+    math_routing: "Hard Module 2" | "Borderline" | "Standard Module 2 (Cap ~600)" | "Untested";
+    pacing_drag_pts: number;
+    verdict: string;
+  };
 }
 
 export interface SessionAttempt {
@@ -222,6 +236,7 @@ export interface ActiveSession {
   projected_total: number | null;
   config: {
     stage: string;
+    adaptive_scope?: "full" | "rw" | "math";
     section?: SectionId;
     mock_scale?: string;
     stages?: Record<string, string[]>;

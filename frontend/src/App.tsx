@@ -5,6 +5,8 @@ import {
   BookOpen,
   Calculator,
   CalendarDays,
+  ChevronDown,
+  ChevronUp,
   Command,
   Compass,
   Database,
@@ -26,8 +28,10 @@ import { OfficialFormulaSheet } from "./components/OfficialFormulaSheet";
 import { OnboardingModal } from "./components/OnboardingModal";
 import { ProgressCardModal } from "./components/ProgressCardModal";
 import { SettingsDialog } from "./components/SettingsDialog";
+import { getAllQuestions } from "./engine/localEngine";
+import { generateSimilarBatch } from "./lib/instantCloneEngine";
 import { syncThemeFromStorage } from "./lib/theme";
-import type { ActiveSession, AppView, ArchetypeDef, CurriculumData, DashboardData, DeepAnalyticsData } from "./types";
+import type { ActiveSession, AppView, ArchetypeDef, CurriculumData, DashboardData, DeepAnalyticsData, Question } from "./types";
 import { AnalyticsView } from "./views/AnalyticsView";
 import { DashboardView } from "./views/DashboardView";
 import { DesmosLabView } from "./views/DesmosLabView";
@@ -57,6 +61,7 @@ export function App() {
   const [progressCardOpen, setProgressCardOpen] = useState(false);
   const [focusMode, setFocusMode] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [moreToolsOpen, setMoreToolsOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -157,6 +162,52 @@ export function App() {
     [dashboard?.exclude_bluebook, notify]
   );
 
+  const startSimilarDrill = useCallback(
+    async (source: Question, count = 5) => {
+      try {
+        notify(`Generating ${count} similar questions (${source.archetype_code || source.skill})...`);
+        const res = await generateSimilarBatch(source, count, {
+          allQuestions: getAllQuestions(),
+        });
+        await api.saveGeneratedQuestionsBatch(res.questions);
+        void refreshDashboard();
+        const sess = await api.createSession({
+          mode: "practice",
+          question_ids: res.questions.map((q) => q.id),
+          exclude_bluebook: false,
+          include_non_official: true,
+          limit: res.questions.length,
+          title: `${res.questions.length} Similar · ${source.archetype_code || source.skill}: ${source.archetype_name || source.domain_name}`,
+        });
+        setActiveSession(sess);
+        setView("runner");
+        setMobileMenuOpen(false);
+        window.scrollTo({ top: 0, behavior: "smooth" });
+        notify(
+          res.mode === "byok_ai"
+            ? `${res.questions.length} AI-verified similar questions ready!`
+            : `${res.questions.length} fresh similar practice questions ready!`
+        );
+      } catch (err) {
+        notify(err instanceof Error ? err.message : "Could not generate similar questions");
+      }
+    },
+    [notify, refreshDashboard]
+  );
+
+  const handleToggleNonOfficialGlobal = useCallback(
+    async (enabled: boolean) => {
+      try {
+        const updated = await api.updateDiagnostic({ include_non_official: enabled });
+        handleDashboardUpdated(updated);
+        notify(enabled ? "Enabled Non-Official extra practice questions." : "Switched off Non-Official extra questions.");
+      } catch (err) {
+        notify(err instanceof Error ? err.message : "Could not update source setting");
+      }
+    },
+    [handleDashboardUpdated, notify]
+  );
+
   const resumeSession = useCallback(
     async (sessionId: string) => {
       try {
@@ -251,27 +302,13 @@ export function App() {
 
             <div className="sidebar-groups">
               <div>
-                <div className="nav-group-label">Study</div>
-                <nav className="nav-links" aria-label="Study Navigation">
+                <div className="nav-group-label">Study Core</div>
+                <nav className="nav-links" aria-label="Primary Navigation">
                   <button type="button" className={`nav-btn ${view === "dashboard" ? "active" : ""}`} onClick={() => navigate("dashboard")}>
-                    <LayoutDashboard size={15} /> Overview
-                  </button>
-                  <button type="button" className={`nav-btn ${view === "analytics" ? "active" : ""}`} onClick={() => navigate("analytics")}>
-                    <Activity size={15} /> Analytics
-                  </button>
-                  <button type="button" className={`nav-btn ${view === "plan" ? "active" : ""}`} onClick={() => navigate("plan")}>
-                    <CalendarDays size={15} /> Study Plan
-                  </button>
-                  <button type="button" className={`nav-btn ${view === "one_day" ? "active" : ""}`} onClick={() => navigate("one_day")}>
-                    <Flame size={15} /> Test Tomorrow (1-Day)
-                    {dashboard.bank_summary.official_cb_imported > 0 && (
-                      <span className="nav-badge" style={{ background: "var(--brand-primary)" }}>
-                        {dashboard.bank_summary.official_cb_imported}
-                      </span>
-                    )}
+                    <LayoutDashboard size={15} /> Home
                   </button>
                   <button type="button" className={`nav-btn ${view === "test_hub" ? "active" : ""}`} onClick={() => navigate("test_hub")}>
-                    <Target size={15} /> Practice &amp; Gauntlets
+                    <Target size={15} /> Practice &amp; Tests
                   </button>
                   {activeSession && (
                     <button type="button" className={`nav-btn ${view === "runner" ? "active" : ""}`} onClick={() => navigate("runner")}>
@@ -279,46 +316,76 @@ export function App() {
                     </button>
                   )}
                   <button type="button" className={`nav-btn ${view === "mistakes" ? "active" : ""}`} onClick={() => navigate("mistakes")}>
-                    <AlertTriangle size={15} /> Mistakes
-                    {dashboard.mistakes_summary.due_now > 0 && <span className="nav-badge">{dashboard.mistakes_summary.due_now}</span>}
+                    <AlertTriangle size={15} /> Wrong Pool
+                    {dashboard.mistakes_summary.total_unresolved > 0 && (
+                      <span className="nav-badge">{dashboard.mistakes_summary.total_unresolved}</span>
+                    )}
                   </button>
-                </nav>
-              </div>
-
-              <div>
-                <div className="nav-group-label">Learn</div>
-                <nav className="nav-links" aria-label="Learning Resources">
-                  <button type="button" className={`nav-btn ${view === "guides" ? "active" : ""}`} onClick={() => navigate("guides")}>
-                    <BookMarked size={15} /> Study Guides
+                  <button type="button" className={`nav-btn ${view === "analytics" ? "active" : ""}`} onClick={() => navigate("analytics")}>
+                    <Activity size={15} /> Score &amp; Weaknesses
                   </button>
                   <button type="button" className={`nav-btn ${view === "desmos" ? "active" : ""}`} onClick={() => navigate("desmos")}>
-                    <Calculator size={15} /> Tricks &amp; Desmos Guide
+                    <Calculator size={15} /> Tricks &amp; Desmos
                   </button>
                   <button type="button" className={`nav-btn ${view === "formula_sheet" ? "active" : ""}`} onClick={() => navigate("formula_sheet")}>
                     <Ruler size={15} /> Formula Sheet
                   </button>
-                  <button type="button" className={`nav-btn ${view === "playbooks" ? "active" : ""}`} onClick={() => navigate("playbooks")}>
-                    <BookOpen size={15} /> Rules &amp; 46 Types
-                  </button>
                   <button type="button" className={`nav-btn ${view === "library" ? "active" : ""}`} onClick={() => navigate("library")}>
                     <Database size={15} /> Question Bank
-                  </button>
-                  <button type="button" className={`nav-btn ${view === "manual" ? "active" : ""}`} onClick={() => navigate("manual")}>
-                    <HelpCircle size={15} /> How to Use &amp; Glossary
-                  </button>
-                  <button type="button" className={`nav-btn ${view === "resources" ? "active" : ""}`} onClick={() => navigate("resources")}>
-                    <Compass size={15} /> Resources &amp; Info
                   </button>
                 </nav>
               </div>
 
               <div>
-                <div className="nav-group-label">AI Coach</div>
-                <nav className="nav-links" aria-label="AI Coach & BYOK">
-                  <button type="button" className={`nav-btn ${view === "gemini" ? "active" : ""}`} onClick={() => navigate("gemini")}>
-                    <Sparkles size={15} /> AI Coach &amp; Skills
-                  </button>
-                </nav>
+                <button
+                  type="button"
+                  className="nav-btn"
+                  aria-expanded={
+                    moreToolsOpen ||
+                    ["one_day", "plan", "guides", "playbooks", "gemini", "manual", "resources"].includes(view)
+                  }
+                  onClick={() => setMoreToolsOpen((v) => !v)}
+                  style={{ justifyContent: "space-between", fontWeight: 650 }}
+                >
+                  <span>More Tools</span>
+                  {moreToolsOpen ||
+                  ["one_day", "plan", "guides", "playbooks", "gemini", "manual", "resources"].includes(view) ? (
+                    <ChevronUp size={14} />
+                  ) : (
+                    <ChevronDown size={14} />
+                  )}
+                </button>
+                {(moreToolsOpen ||
+                  ["one_day", "plan", "guides", "playbooks", "gemini", "manual", "resources"].includes(view)) && (
+                  <nav className="nav-links" aria-label="Additional Tools" style={{ marginTop: "4px" }}>
+                    <button type="button" className={`nav-btn ${view === "one_day" ? "active" : ""}`} onClick={() => navigate("one_day")}>
+                      <Flame size={15} /> 1-Day Official CB
+                      {dashboard.bank_summary.official_cb_imported > 0 && (
+                        <span className="nav-badge" style={{ background: "var(--brand-primary)" }}>
+                          {dashboard.bank_summary.official_cb_imported}
+                        </span>
+                      )}
+                    </button>
+                    <button type="button" className={`nav-btn ${view === "plan" ? "active" : ""}`} onClick={() => navigate("plan")}>
+                      <CalendarDays size={15} /> Study Plan
+                    </button>
+                    <button type="button" className={`nav-btn ${view === "guides" ? "active" : ""}`} onClick={() => navigate("guides")}>
+                      <BookMarked size={15} /> Study Guides
+                    </button>
+                    <button type="button" className={`nav-btn ${view === "playbooks" ? "active" : ""}`} onClick={() => navigate("playbooks")}>
+                      <BookOpen size={15} /> Rules &amp; 46 Types
+                    </button>
+                    <button type="button" className={`nav-btn ${view === "gemini" ? "active" : ""}`} onClick={() => navigate("gemini")}>
+                      <Sparkles size={15} /> AI Coach &amp; Skills
+                    </button>
+                    <button type="button" className={`nav-btn ${view === "manual" ? "active" : ""}`} onClick={() => navigate("manual")}>
+                      <HelpCircle size={15} /> How to Use &amp; Glossary
+                    </button>
+                    <button type="button" className={`nav-btn ${view === "resources" ? "active" : ""}`} onClick={() => navigate("resources")}>
+                      <Compass size={15} /> Resources &amp; Info
+                    </button>
+                  </nav>
+                )}
               </div>
             </div>
           </div>
@@ -358,7 +425,13 @@ export function App() {
             />
           )}
           {view === "analytics" && (
-            <AnalyticsView dashboard={dashboard} analytics={analytics} onStartDrill={startDrill} onNavigate={navigate} />
+            <AnalyticsView
+              dashboard={dashboard}
+              analytics={analytics}
+              onStartDrill={startDrill}
+              onDrillSimilar={startSimilarDrill}
+              onNavigate={navigate}
+            />
           )}
           {view === "plan" && (
             <SevenDayPlanView
@@ -385,6 +458,7 @@ export function App() {
               dashboard={dashboard}
               archetypes={archetypes}
               onStartDrill={startDrill}
+              onDrillSimilar={startSimilarDrill}
               onResumeSession={resumeSession}
               onNavigate={navigate}
               onDashboardUpdated={handleDashboardUpdated}
@@ -398,9 +472,13 @@ export function App() {
               desmosTricks={curriculum.desmos_tricks}
               domains={dashboard.domains}
               focusMode={focusMode}
+              includeNonOfficial={dashboard.include_non_official}
+              onToggleNonOfficial={handleToggleNonOfficialGlobal}
               onToggleFocusMode={() => setFocusMode((v) => !v)}
               onSessionUpdate={setActiveSession}
               onSwitchFilter={startDrill}
+              onDrillSimilar={startSimilarDrill}
+              onOpenTricksGuide={() => navigate("desmos")}
               onComplete={() => void refreshDashboard()}
               onExit={() => {
                 setFocusMode(false);
@@ -433,6 +511,8 @@ export function App() {
               desmosTricks={curriculum.desmos_tricks}
               domains={dashboard.domains}
               onStartDrill={startDrill}
+              onDrillSimilar={startSimilarDrill}
+              onOpenTricksGuide={() => navigate("desmos")}
               onMistakesUpdated={() => void refreshDashboard()}
               onNotify={notify}
             />

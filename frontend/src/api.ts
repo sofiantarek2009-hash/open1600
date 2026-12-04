@@ -119,6 +119,7 @@ function hydrateDashboardWithClientFields(d: DashboardData): DashboardData {
     streak_days: Math.max(d.streak_days || 0, localDash.streak_days),
     daily_goal_target: state.settings.daily_goal_target || 5,
     daily_completed_today: Math.max(d.daily_completed_today || 0, localDash.daily_completed_today),
+    honest_projection: d.honest_projection || localDash.honest_projection,
   };
 }
 
@@ -792,6 +793,22 @@ export const api = {
     a.click();
     a.remove();
     URL.revokeObjectURL(url);
+  },
+
+  saveGeneratedQuestionsBatch: async (questions: Question[]) => {
+    await addCustomQuestionsBatchLocal(questions);
+    if (await isPythonBackendAvailable()) {
+      await req("/api/import/structured", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          raw_text: JSON.stringify(questions),
+          file_type: "json",
+          filename: "instant_similar_drill.json",
+          source: "gemini_generated",
+        }),
+      });
+    }
   },
 
   exportBackupJson: exportStateBackup,

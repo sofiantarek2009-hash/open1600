@@ -81,6 +81,7 @@ export function OneDayModeView({
   const [difficulties, setDifficulties] = useState<string[]>([]);
   const [statusFilter, setStatusFilter] = useState<"unseen" | "all" | "missed" | "bookmarked">("unseen");
   const [mode, setMode] = useState<"practice" | "rapid_drill" | "exam">("practice");
+  const [sourceScope, setSourceScope] = useState<"cb_only" | "all_active">("cb_only");
   const [limit, setLimit] = useState(15);
   const [skillQuery, setSkillQuery] = useState("");
   const [refreshTick, setRefreshTick] = useState(0);
@@ -106,8 +107,10 @@ export function OneDayModeView({
   const cbQuestions: Question[] = useMemo(() => {
     void refreshTick;
     void dashboard.bank_summary.official_cb_imported;
-    return getAllQuestions().filter((q) => CB_SOURCES.has(q.source));
-  }, [refreshTick, dashboard.bank_summary.official_cb_imported]);
+    const all = getAllQuestions();
+    if (sourceScope === "all_active") return all;
+    return all.filter((q) => CB_SOURCES.has(q.source));
+  }, [refreshTick, dashboard.bank_summary.official_cb_imported, sourceScope]);
 
   const cbMathCount = useMemo(() => cbQuestions.filter((q) => q.section === "math").length, [cbQuestions]);
   const cbRwCount = useMemo(() => cbQuestions.filter((q) => q.section === "reading_writing").length, [cbQuestions]);
@@ -186,13 +189,22 @@ export function OneDayModeView({
       onNotify("Upload your Official College Board PDF(s) first before starting 1-Day Official CB Mode.");
       return;
     }
-    onStartDrill({
-      official_cb_only: true,
-      sources: ["college_board_qb", "college_board_linear"],
-      include_non_official: false,
-      exclude_bluebook: false,
-      ...opts,
-    });
+    onStartDrill(
+      sourceScope === "all_active"
+        ? {
+            official_cb_only: false,
+            include_non_official: true,
+            exclude_bluebook: false,
+            ...opts,
+          }
+        : {
+            official_cb_only: true,
+            sources: ["college_board_qb", "college_board_linear"],
+            include_non_official: false,
+            exclude_bluebook: false,
+            ...opts,
+          }
+    );
   };
 
   const visibleDomains = dashboard.domains.filter((d) => !section || d.section === section);
@@ -481,9 +493,23 @@ export function OneDayModeView({
           <section className="card" style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px" }}>
               <h2 className="tabular" style={{ margin: 0, fontSize: "1.08rem", display: "flex", alignItems: "center", gap: "8px" }}>
-                <SlidersHorizontal size={17} /> Drill Specific Official CB Questions ({cbQuestions.length.toLocaleString()} CB Qs Available)
+                <SlidersHorizontal size={17} /> Targeted Cram Filter ({cbQuestions.length.toLocaleString()} {sourceScope === "cb_only" ? "Official CB" : "Active"} Qs)
               </h2>
-              <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
+              <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", alignItems: "center" }}>
+                <button
+                  type="button"
+                  className={`btn btn-sm ${sourceScope === "cb_only" ? "btn-primary" : ""}`}
+                  onClick={() => setSourceScope("cb_only")}
+                >
+                  Official CB Only
+                </button>
+                <button
+                  type="button"
+                  className={`btn btn-sm ${sourceScope === "all_active" ? "btn-primary" : ""}`}
+                  onClick={() => setSourceScope("all_active")}
+                >
+                  Include Built-In &amp; Non-Official
+                </button>
                 <button type="button" className={`btn btn-sm ${mode === "practice" ? "btn-primary" : ""}`} onClick={() => setMode("practice")}>
                   Practice (Full Explanation)
                 </button>
@@ -643,7 +669,7 @@ export function OneDayModeView({
                   })
                 }
               >
-                <Play size={14} /> Start Official CB Drill
+                <Play size={14} /> {sourceScope === "cb_only" ? "Start Official CB Drill" : "Start Targeted Cram Drill"}
               </button>
             </div>
           </section>

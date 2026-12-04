@@ -9,6 +9,7 @@ import { PdfCropCanvas } from "../components/PdfCropCanvas";
 import { isJsonlFile } from "../engine/browserJsonlParser";
 import type { PdfParseProgress } from "../engine/browserPdfParser";
 import { isVaultUnlocked } from "../lib/keyVault";
+import { resolveMediaSrc } from "../lib/mediaUrl";
 import { buildVariantPrompt, generateVerifiedVariant } from "../lib/variantEngine";
 import type { ArchetypeDef, DashboardData, DesmosTrick, Question } from "../types";
 
@@ -567,7 +568,7 @@ export function ImportLibraryView({
             )}
             {selectedQ.image_path && (
               <img
-                src={`/api/media/${encodeURIComponent(selectedQ.image_path)}`}
+                src={resolveMediaSrc(selectedQ.image_path)}
                 alt={`Crop for ${selectedQ.id}`}
                 style={{ width: "100%", borderRadius: "8px", border: "1px solid var(--border-subtle)" }}
               />

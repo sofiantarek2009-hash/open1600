@@ -1,12 +1,14 @@
-import { ArrowRight, Flame, HelpCircle, Play, ShieldAlert, SlidersHorizontal, Timer, Zap } from "lucide-react";
+import { ArrowRight, Flame, HelpCircle, Play, ShieldAlert, SlidersHorizontal, Timer, Wand2, Zap } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api } from "../api";
-import type { AppView, ArchetypeDef, DashboardData, SectionId, SessionSummary } from "../types";
+import { getAllQuestions } from "../engine/localEngine";
+import type { AppView, ArchetypeDef, DashboardData, Question, SectionId, SessionSummary } from "../types";
 
 interface TestHubViewProps {
   dashboard: DashboardData;
   archetypes: ArchetypeDef[];
   onStartDrill: (opts: Record<string, unknown>) => void;
+  onDrillSimilar?: (q: Question, count?: number) => void;
   onResumeSession: (sessionId: string) => void;
   onNavigate: (view: AppView) => void;
   onDashboardUpdated: (d: DashboardData) => void;
@@ -17,6 +19,7 @@ export function TestHubView({
   dashboard,
   archetypes,
   onStartDrill,
+  onDrillSimilar,
   onResumeSession,
   onNavigate,
   onDashboardUpdated,
@@ -36,6 +39,9 @@ export function TestHubView({
   const [excludeBluebook, setExcludeBluebook] = useState(dashboard.exclude_bluebook);
   const [archSearch, setArchSearch] = useState("");
   const [officialCbOnly, setOfficialCbOnly] = useState(false);
+  const [sourceMode, setSourceMode] = useState<"cb_only" | "cb_plus_builtin" | "all_plus_non_official">(
+    dashboard.include_non_official ? "all_plus_non_official" : "cb_plus_builtin"
+  );
   const [togglingNonOfficial, setTogglingNonOfficial] = useState(false);
   const [sessions, setSessions] = useState<SessionSummary[]>(dashboard.recent_sessions);
 
@@ -100,6 +106,40 @@ export function TestHubView({
     });
   };
 
+  const selectSourceMode = async (modeChoice: "cb_only" | "cb_plus_builtin" | "all_plus_non_official") => {
+    setSourceMode(modeChoice);
+    if (modeChoice === "cb_only") {
+      setOfficialCbOnly(true);
+    } else if (modeChoice === "cb_plus_builtin") {
+      setOfficialCbOnly(false);
+      if (dashboard.include_non_official) {
+        await handleToggleNonOfficial(false);
+      }
+    } else {
+      setOfficialCbOnly(false);
+      if (!dashboard.include_non_official) {
+        await handleToggleNonOfficial(true);
+      }
+    }
+  };
+
+  const handleGenerateFiveSimilar = () => {
+    if (!onDrillSimilar) return;
+    const pool = getAllQuestions().filter((q) => {
+      if (officialCbOnly && q.source !== "college_board_qb" && q.source !== "college_board_linear") return false;
+      if (section && q.section !== section) return false;
+      if (selectedArchetypes.length > 0 && !selectedArchetypes.includes(q.archetype_code)) return false;
+      if (selectedDomains.length > 0 && !selectedDomains.includes(q.domain_id)) return false;
+      return true;
+    });
+    const rep = pool[0] || getAllQuestions()[0];
+    if (!rep) {
+      onNotify("No matching sample question found to clone.");
+      return;
+    }
+    onDrillSimilar(rep, 5);
+  };
+
   const launchCustom = () => {
     startScopedDrill({
       mode,
@@ -148,26 +188,34 @@ export function TestHubView({
         </div>
       </header>
 
-      {/* Time-Pressure Speed Control & Source Pool */}
+      {/* Time-Pressure Speed Control & Same-Page Source Switcher */}
       <section className="card" style={{ padding: "12px 16px", display: "flex", flexDirection: "column", gap: "10px" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px" }}>
-          <div style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "0.84rem" }}>
-            <strong>Source Pool:</strong>
-            <button type="button" className={`btn btn-sm ${!officialCbOnly ? "btn-primary" : ""}`} onClick={() => setOfficialCbOnly(false)}>
-              All Active ({dashboard.bank_summary.total_active_questions})
+          <div style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "0.84rem", flexWrap: "wrap" }}>
+            <strong>Question Sources (Switch Any Time):</strong>
+            <button
+              type="button"
+              className={`btn btn-sm ${sourceMode === "cb_only" ? "btn-primary" : ""}`}
+              onClick={() => void selectSourceMode("cb_only")}
+            >
+              Official CB Only ({dashboard.bank_summary.official_cb_imported})
             </button>
-            <button type="button" className={`btn btn-sm ${officialCbOnly ? "btn-primary" : ""}`} onClick={() => setOfficialCbOnly(true)}>
-              Uploaded Official CB Only ({dashboard.bank_summary.official_cb_imported})
+            <button
+              type="button"
+              className={`btn btn-sm ${sourceMode === "cb_plus_builtin" ? "btn-primary" : ""}`}
+              onClick={() => void selectSourceMode("cb_plus_builtin")}
+            >
+              CB + Built-In ({dashboard.bank_summary.official_cb_imported + dashboard.bank_summary.builtin_questions})
             </button>
-            {officialCbOnly && dashboard.bank_summary.official_cb_imported === 0 && (
-              <button type="button" className="btn btn-sm" onClick={() => onNavigate("one_day")}>
-                Upload CB PDFs →
-              </button>
-            )}
+            <button
+              type="button"
+              disabled={togglingNonOfficial}
+              className={`btn btn-sm ${sourceMode === "all_plus_non_official" ? "btn-primary" : ""}`}
+              onClick={() => void selectSourceMode("all_plus_non_official")}
+            >
+              All + Non-Official Hard ({dashboard.bank_summary.community_hard_questions} Hard + AI Clones)
+            </button>
           </div>
-          <button type="button" className="btn btn-sm" onClick={() => onNavigate("one_day")}>
-            Open 1-Day Test-Tomorrow Mode →
-          </button>
         </div>
 
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px", paddingTop: "10px", borderTop: "1px solid var(--border-subtle)" }}>
@@ -202,10 +250,10 @@ export function TestHubView({
       <section className="grid-4">
         <div className="card" style={{ display: "flex", flexDirection: "column", justifyContent: "space-between", gap: "10px" }}>
           <div>
-            <span className="pill pill-blue">Adaptive 2-Stage</span>
-            <h2 style={{ margin: "8px 0 4px", fontSize: "1.02rem" }}>Full Adaptive Test</h2>
+            <span className="pill pill-blue">In-App Practice Tests</span>
+            <h2 style={{ margin: "8px 0 4px", fontSize: "1.02rem" }}>Adaptive SAT Practice Tests</h2>
             <p style={{ margin: 0, fontSize: "0.81rem", color: "var(--text-secondary)" }}>
-              Module 1 accuracy routes you into Hard or Standard Module 2 and estimates your 400–1600 score.
+              Full 98-Q Digital SAT (Module 1 routes to Hard or Standard Module 2 + optional 10-min break), Compact 36-Q, or Section-Only Adaptive.
             </p>
           </div>
           <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
@@ -215,29 +263,65 @@ export function TestHubView({
               onClick={() =>
                 startScopedDrill({
                   mode: "adaptive_mock",
-                  mock_scale: "compact",
+                  mock_scale: "full",
+                  adaptive_scope: "full",
                   exclude_bluebook: excludeBluebook,
                   time_pressure: timePressure,
-                  title: "Compact Adaptive Test (36 Qs)",
+                  title: "Full Adaptive SAT Test (98 Qs)",
                 })
               }
             >
-              Compact Test (36 Qs) <Play size={13} />
+              Full Length (98 Qs) <Play size={13} />
             </button>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "5px" }}>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() =>
+                  startScopedDrill({
+                    mode: "adaptive_mock",
+                    mock_scale: "full",
+                    adaptive_scope: "rw",
+                    exclude_bluebook: excludeBluebook,
+                    time_pressure: timePressure,
+                    title: "R&W-Only Adaptive Test (54 Qs)",
+                  })
+                }
+              >
+                R&amp;W Adaptive
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() =>
+                  startScopedDrill({
+                    mode: "adaptive_mock",
+                    mock_scale: "full",
+                    adaptive_scope: "math",
+                    exclude_bluebook: excludeBluebook,
+                    time_pressure: timePressure,
+                    title: "Math-Only Adaptive Test (44 Qs)",
+                  })
+                }
+              >
+                Math Adaptive
+              </button>
+            </div>
             <button
               type="button"
               className="btn btn-sm"
               onClick={() =>
                 startScopedDrill({
                   mode: "adaptive_mock",
-                  mock_scale: "full",
+                  mock_scale: "compact",
+                  adaptive_scope: "full",
                   exclude_bluebook: excludeBluebook,
                   time_pressure: timePressure,
-                  title: "Full Adaptive Test (98 Qs)",
+                  title: "Compact Adaptive Test (36 Qs)",
                 })
               }
             >
-              Full Length (98 Qs) <ArrowRight size={13} />
+              Compact Test (36 Qs) <ArrowRight size={13} />
             </button>
           </div>
         </div>
@@ -500,9 +584,16 @@ export function TestHubView({
             </label>
           </div>
 
-          <button type="button" className="btn btn-primary" onClick={launchCustom}>
-            Start Drill ({timePressure}× time) <Play size={14} />
-          </button>
+          <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+            {onDrillSimilar && (
+              <button type="button" className="btn" onClick={handleGenerateFiveSimilar}>
+                <Wand2 size={14} /> Generate &amp; Drill 5 Similar
+              </button>
+            )}
+            <button type="button" className="btn btn-primary" onClick={launchCustom}>
+              Start Drill ({timePressure}× time) <Play size={14} />
+            </button>
+          </div>
         </div>
       </section>
 

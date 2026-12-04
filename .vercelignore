@@ -8,3 +8,12 @@ raw_pdfs/
 pyproject.toml
 uv.lock
 start.sh
+scripts/
+frontend/node_modules/
+frontend/dist/
+sat_qbank*
+questionbank-export*
+*.jsonl
+*.jsonl.gz
+*.tsbuildinfo
+.DS_Store

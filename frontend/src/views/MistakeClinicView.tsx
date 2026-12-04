@@ -1,17 +1,20 @@
-import { CheckCircle2, Download, FileText, Play, RotateCcw } from "lucide-react";
+import { CheckCircle2, Download, FileText, Play, RotateCcw, Wand2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import { ComprehensiveExplanation } from "../components/ComprehensiveExplanation";
 import { GeminiActionMenu } from "../components/GeminiActionMenu";
 import { MathText } from "../components/MathText";
 import { PdfCropCanvas } from "../components/PdfCropCanvas";
-import type { ArchetypeDef, DesmosTrick, DomainMastery, MistakeCard, SectionId } from "../types";
+import { resolveMediaSrc } from "../lib/mediaUrl";
+import type { ArchetypeDef, DesmosTrick, DomainMastery, MistakeCard, Question, SectionId } from "../types";
 
 interface MistakeClinicViewProps {
   archetypes?: ArchetypeDef[];
   desmosTricks?: DesmosTrick[];
   domains?: DomainMastery[];
   onStartDrill: (opts: Record<string, unknown>) => void;
+  onDrillSimilar?: (q: Question, count?: number) => void;
+  onOpenTricksGuide?: () => void;
   onMistakesUpdated: () => void;
   onNotify: (msg: string) => void;
 }
@@ -23,6 +26,8 @@ export function MistakeClinicView({
   desmosTricks = [],
   domains = [],
   onStartDrill,
+  onDrillSimilar,
+  onOpenTricksGuide,
   onMistakesUpdated,
   onNotify,
 }: MistakeClinicViewProps) {
@@ -282,6 +287,11 @@ export function MistakeClinicView({
                   >
                     <Play size={13} /> Retry Now
                   </button>
+                  {onDrillSimilar && (
+                    <button type="button" className="btn btn-sm" onClick={() => onDrillSimilar(c.question, 5)}>
+                      <Wand2 size={13} /> 5 Similar
+                    </button>
+                  )}
                   <button type="button" className="btn btn-sm" onClick={() => void markCard(c.question.id, 1, false)}>
                     <RotateCcw size={13} /> Keep in Pool
                   </button>
@@ -299,7 +309,7 @@ export function MistakeClinicView({
 
               {c.question.image_path && c.question.has_visual && (
                 <img
-                  src={`/api/media/${encodeURIComponent(c.question.image_path)}`}
+                  src={resolveMediaSrc(c.question.image_path)}
                   alt={`Visual for ${c.question.id}`}
                   style={{ maxWidth: "520px", width: "100%", borderRadius: "8px", border: "1px solid var(--border-subtle)" }}
                 />
@@ -319,6 +329,8 @@ export function MistakeClinicView({
                 desmosTricks={desmosTricks}
                 isCorrect={c.resolved ? true : false}
                 compact
+                onDrillSimilar={onDrillSimilar}
+                onOpenTricksGuide={onOpenTricksGuide}
               />
 
               <GeminiActionMenu questionId={c.question.id} userAnswer={c.last_user_answer} onNotify={onNotify} />

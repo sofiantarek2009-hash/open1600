@@ -9,6 +9,7 @@ interface DesmosDrawerProps {
   onToggleLayout?: () => void;
   splitWidthPct?: number;
   onChangeSplitWidth?: (pct: number) => void;
+  isDragging?: boolean;
 }
 
 const SIZES = [
@@ -31,6 +32,7 @@ export function DesmosDrawer({
   onToggleLayout,
   splitWidthPct = 48,
   onChangeSplitWidth,
+  isDragging = false,
 }: DesmosDrawerProps) {
   const [size, setSize] = useState(1);
   const [mode, setMode] = useState<"calculator" | "scientific">("calculator");
@@ -94,11 +96,11 @@ export function DesmosDrawer({
         <div style={{ display: "flex", alignItems: "center", gap: "4px", flexWrap: "wrap" }}>
           {isSplit && onChangeSplitWidth ? (
             <div role="group" aria-label="Split width" style={{ display: "flex", gap: "3px" }}>
-              {[40, 48, 58].map((pct) => (
+              {[35, 48, 60].map((pct) => (
                 <button
                   key={pct}
                   type="button"
-                  className={`btn btn-sm ${splitWidthPct === pct ? "btn-primary" : ""}`}
+                  className={`btn btn-sm ${Math.abs(splitWidthPct - pct) <= 4 ? "btn-primary" : ""}`}
                   onClick={() => onChangeSplitWidth(pct)}
                   title={`Resize Desmos to ${pct}% width`}
                 >
@@ -188,12 +190,20 @@ export function DesmosDrawer({
         ))}
       </div>
 
-      <iframe
-        key={mode}
-        title={mode === "calculator" ? "Desmos Graphing Calculator" : "Desmos Scientific Calculator"}
-        src={`https://www.desmos.com/${mode}`}
-        className="desmos-iframe"
-      />
+      <div style={{ position: "relative", flex: 1, display: "flex", minHeight: 0 }}>
+        {isDragging && (
+          <div
+            aria-hidden="true"
+            style={{ position: "absolute", inset: 0, zIndex: 20, cursor: "col-resize", background: "transparent" }}
+          />
+        )}
+        <iframe
+          key={mode}
+          title={mode === "calculator" ? "Desmos Graphing Calculator" : "Desmos Scientific Calculator"}
+          src={`https://www.desmos.com/${mode}`}
+          className="desmos-iframe"
+        />
+      </div>
     </aside>
   );
 }

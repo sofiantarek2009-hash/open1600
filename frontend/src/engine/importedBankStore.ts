@@ -22,6 +22,7 @@ export interface StoredPdfBlob {
 }
 
 let importedQuestionsCache: Question[] = [];
+let bundledCbQuestions: Question[] = [];
 let hydrated = false;
 let hydratePromise: Promise<Question[]> | null = null;
 const memoryPdfBlobs = new Map<string, ArrayBuffer>();
@@ -65,14 +66,15 @@ function txPromise<T>(tx: IDBTransaction, onCompleteValue: () => T): Promise<T> 
  */
 export async function hydrateImportedBank(
   legacyQuestions?: Question[],
-  onMigratedLegacy?: () => void
+  onMigratedLegacy?: () => void,
+  normalizeBundled?: (q: Question) => Question
 ): Promise<Question[]> {
   if (hydrated) {
     if (legacyQuestions && legacyQuestions.length > 0) {
       await upsertImportedQuestionsBatch(legacyQuestions);
       onMigratedLegacy?.();
     }
-    return importedQuestionsCache;
+    return getImportedQuestionsSync();
   }
   if (hydratePromise) return hydratePromise;
 
@@ -93,20 +95,49 @@ export async function hydrateImportedBank(
         // Ignore IndexedDB read failures and keep memory cache
       }
     }
+
+    // Load bundled private College Board pack if present under /cb_pack/questions.json (zero IndexedDB duplication)
+    if (typeof window !== "undefined" && typeof fetch === "function") {
+      try {
+        const resp = await fetch("/cb_pack/questions.json", { cache: "force-cache" });
+        if (resp.ok) {
+          const ct = resp.headers.get("content-type") || "";
+          if (ct.includes("application/json") || ct.includes("text/plain")) {
+            const parsed = (await resp.json()) as unknown;
+            if (Array.isArray(parsed)) {
+              const rawItems = parsed as Question[];
+              bundledCbQuestions = normalizeBundled ? rawItems.map(normalizeBundled) : rawItems;
+            }
+          }
+        }
+      } catch {
+        bundledCbQuestions = [];
+      }
+    }
+
     hydrated = true;
 
     if (legacyQuestions && legacyQuestions.length > 0) {
       await upsertImportedQuestionsBatch(legacyQuestions);
       onMigratedLegacy?.();
     }
-    return importedQuestionsCache;
+    return getImportedQuestionsSync();
   })();
 
   return hydratePromise;
 }
 
-export function getImportedQuestionsSync(): Question[] {
+export function getUserUploadedQuestionsSync(): Question[] {
   return importedQuestionsCache;
+}
+
+export function getImportedQuestionsSync(): Question[] {
+  if (bundledCbQuestions.length === 0) return importedQuestionsCache;
+  if (importedQuestionsCache.length === 0) return bundledCbQuestions;
+  const byId = new Map<string, Question>();
+  for (const q of bundledCbQuestions) byId.set(q.id, q);
+  for (const q of importedQuestionsCache) byId.set(q.id, q);
+  return Array.from(byId.values());
 }
 
 export async function upsertImportedQuestionsBatch(

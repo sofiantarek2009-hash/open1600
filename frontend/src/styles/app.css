@@ -1020,6 +1020,11 @@ dialog[open]:where(:not([data-closing])) {
   bottom: 18px;
   width: min(92vw, 540px);
   height: min(72vh, 520px);
+  min-width: 340px;
+  min-height: 340px;
+  max-width: 96vw;
+  max-height: 88vh;
+  resize: both;
   z-index: 50;
   background: var(--bg-surface);
   border: 1px solid var(--border-strong);
@@ -1032,8 +1037,35 @@ dialog[open]:where(:not([data-closing])) {
 
 .runner-desmos-workspace {
   display: grid;
-  gap: 16px;
+  gap: 8px;
   align-items: start;
+}
+
+.split-drag-handle {
+  width: 10px;
+  align-self: stretch;
+  min-height: 320px;
+  cursor: col-resize;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  user-select: none;
+  touch-action: none;
+}
+
+.split-drag-handle::after {
+  content: "";
+  width: 3px;
+  height: 56px;
+  border-radius: 999px;
+  background: var(--border-strong);
+  transition: background-color 0.15s ease, height 0.15s ease;
+}
+
+.split-drag-handle:hover::after,
+.split-drag-handle.dragging::after {
+  background: var(--brand-primary);
+  height: 88px;
 }
 
 .desmos-split-panel {
@@ -1054,6 +1086,9 @@ dialog[open]:where(:not([data-closing])) {
 @media (max-width: 980px) {
   .runner-desmos-workspace {
     grid-template-columns: 1fr !important;
+  }
+  .split-drag-handle {
+    display: none;
   }
   .desmos-split-panel {
     position: static;
