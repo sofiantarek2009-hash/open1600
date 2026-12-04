@@ -10,6 +10,7 @@
 
 import { matchArchetypeForSkill } from "../engine/browserPdfParser";
 import type { ArchetypeDef, DesmosTrick, Question } from "../types";
+import { getConceptRule, type ConceptRuleCard } from "./conceptRules";
 
 export interface ParsedRationale {
   correctExplanation: string;
@@ -20,6 +21,7 @@ export interface ParsedRationale {
 export interface RichExplanation {
   parsed: ParsedRationale;
   archetype: ArchetypeDef | null;
+  conceptRule: ConceptRuleCard | null;
   matchedDesmos: DesmosTrick | null;
   desmosTip: string;
   desmosExpressions: string[];
@@ -161,9 +163,12 @@ export function buildRichExplanation(
     }
   }
 
+  const conceptRule = getConceptRule(archetype?.code || q.archetype_code);
+
   return {
     parsed,
     archetype,
+    conceptRule,
     matchedDesmos,
     desmosTip,
     desmosExpressions,

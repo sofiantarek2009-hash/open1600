@@ -1,4 +1,4 @@
-import { Activity, AlertTriangle, ArrowUpDown, Clock, Flame, HelpCircle, Play, Target, Zap } from "lucide-react";
+import { Activity, AlertTriangle, ArrowUpDown, CheckCircle2, Clock, Flame, HelpCircle, Play, Target, TrendingDown, TrendingUp, Zap } from "lucide-react";
 import { useState } from "react";
 import type { AppView, DashboardData, DeepAnalyticsData, QuadrantArchetypePoint } from "../types";
 
@@ -33,6 +33,30 @@ export function AnalyticsView({ dashboard, analytics, onStartDrill, onNavigate }
   };
 
   const testedPoints = analytics.quadrant_points.filter((p) => p.attempts_count > 0);
+  const strongestTopics = [...testedPoints]
+    .filter((p) => (p.accuracy_pct ?? 0) >= 75)
+    .sort((a, b) => {
+      const accDiff = (b.accuracy_pct ?? 0) - (a.accuracy_pct ?? 0);
+      if (accDiff !== 0) return accDiff;
+      return (a.avg_time_sec ?? 999) - (b.avg_time_sec ?? 999);
+    })
+    .slice(0, 8);
+  const weakestTopics = [...testedPoints]
+    .filter((p) => (p.accuracy_pct ?? 100) < 75 || p.quadrant === "content_gap" || p.quadrant === "fast_careless" || p.quadrant === "accurate_slow")
+    .sort((a, b) => {
+      const accDiff = (a.accuracy_pct ?? 100) - (b.accuracy_pct ?? 100);
+      if (accDiff !== 0) return accDiff;
+      const bRatio = (b.avg_time_sec ?? 0) / Math.max(1, b.target_sec);
+      const aRatio = (a.avg_time_sec ?? 0) / Math.max(1, a.target_sec);
+      return bRatio - aRatio;
+    })
+    .slice(0, 8);
+  const strongestDomains = dashboard.domains
+    .filter((d) => d.attempts_count > 0 && (d.accuracy_pct ?? 0) >= 75)
+    .sort((a, b) => (b.accuracy_pct ?? 0) - (a.accuracy_pct ?? 0));
+  const weakestDomains = dashboard.domains
+    .filter((d) => d.attempts_count > 0 && (d.accuracy_pct ?? 100) < 75)
+    .sort((a, b) => (a.accuracy_pct ?? 100) - (b.accuracy_pct ?? 100));
   const sortedRows = [...analytics.quadrant_points].sort((a, b) => {
     const dir = sortAsc ? 1 : -1;
     if (sortBy === "code") return a.code.localeCompare(b.code) * dir;
@@ -238,6 +262,218 @@ export function AnalyticsView({ dashboard, analytics, onStartDrill, onNavigate }
             <strong className="tabular">{dashboard.pacing_summary.rw_avg_sec ?? "—"}s</strong> / 71s · Math Avg:{" "}
             <strong className="tabular">{dashboard.pacing_summary.math_avg_sec ?? "—"}s</strong> / 95s
           </div>
+        </div>
+      </section>
+
+      {/* What You're Good At vs. What You Need to Fix */}
+      <section className="grid-2">
+        <div className="card" style={{ display: "flex", flexDirection: "column", gap: "10px", borderColor: "var(--success)" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+            <h2 style={{ margin: 0, fontSize: "1.02rem", display: "flex", alignItems: "center", gap: "6px", color: "var(--success)" }}>
+              <TrendingUp size={16} /> What You&apos;re Good At (Strengths)
+            </h2>
+            <span className="pill pill-easy tabular">
+              {strongestTopics.length} mastered / &ge;75%
+            </span>
+          </div>
+          {strongestTopics.length === 0 && strongestDomains.length === 0 ? (
+            <p style={{ margin: 0, fontSize: "0.84rem", color: "var(--text-secondary)" }}>
+              Complete drills to identify your high-accuracy topics (&ge;75%). Any topic where you consistently score &ge;75% appears here automatically.
+            </p>
+          ) : (
+            <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+              {strongestDomains.length > 0 && (
+                <div style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
+                  {strongestDomains.map((d) => (
+                    <span key={d.id} className="pill pill-easy tabular">
+                      <CheckCircle2 size={11} /> {d.name}: {d.accuracy_pct}% ({d.correct_count}/{d.attempts_count})
+                    </span>
+                  ))}
+                </div>
+              )}
+              {strongestTopics.map((pt) => (
+                <div
+                  key={pt.code}
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    gap: "8px",
+                    padding: "8px 10px",
+                    background: "var(--bg-subtle)",
+                    borderRadius: "var(--radius-sm)",
+                  }}
+                >
+                  <div>
+                    <div style={{ fontWeight: 650, fontSize: "0.86rem" }}>
+                      {pt.code} · {pt.name}
+                    </div>
+                    <div style={{ fontSize: "0.76rem", color: "var(--text-secondary)" }}>
+                      {pt.domain_name} · {pt.correct_count}/{pt.attempts_count} correct · {pt.avg_time_sec ?? "—"}s avg
+                    </div>
+                  </div>
+                  <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+                    <span className="pill pill-easy tabular">{pt.accuracy_pct}%</span>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() =>
+                        onStartDrill({
+                          mode: "practice",
+                          archetype_codes: [pt.code],
+                          difficulties: ["Hard"],
+                          limit: 8,
+                          title: `Hard Polish · ${pt.code}: ${pt.name}`,
+                        })
+                      }
+                    >
+                      Hard Polish
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="card" style={{ display: "flex", flexDirection: "column", gap: "10px", borderColor: "var(--danger)" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+            <h2 style={{ margin: 0, fontSize: "1.02rem", display: "flex", alignItems: "center", gap: "6px", color: "var(--danger)" }}>
+              <TrendingDown size={16} /> Weakest Topics (Drill First)
+            </h2>
+            <div style={{ display: "flex", gap: "6px", alignItems: "center" }}>
+              <span className="pill pill-hard tabular">
+                {weakestTopics.length} needing work
+              </span>
+              {dashboard.mistakes_summary.total_unresolved > 0 && (
+                <button type="button" className="btn btn-sm" onClick={() => onNavigate("mistakes")}>
+                  Wrong Pool ({dashboard.mistakes_summary.total_unresolved})
+                </button>
+              )}
+            </div>
+          </div>
+          {weakestTopics.length === 0 && weakestDomains.length === 0 ? (
+            <p style={{ margin: 0, fontSize: "0.84rem", color: "var(--text-secondary)" }}>
+              {testedPoints.length === 0
+                ? "No weak spots flagged yet — solve a quick mixed or Hard drill so Open1600 can pinpoint your lowest-accuracy skills."
+                : "No tested topics are below 75% right now. Challenge Hard Module 2 questions below to expose subtle edge cases."}
+            </p>
+          ) : (
+            <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+              {weakestDomains.length > 0 && (
+                <div style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
+                  {weakestDomains.map((d) => (
+                    <span key={d.id} className="pill pill-hard tabular">
+                      {d.name}: {d.accuracy_pct}% ({d.correct_count}/{d.attempts_count})
+                    </span>
+                  ))}
+                </div>
+              )}
+              {weakestTopics.map((pt) => (
+                <div
+                  key={pt.code}
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    gap: "8px",
+                    padding: "8px 10px",
+                    background: "var(--bg-subtle)",
+                    borderRadius: "var(--radius-sm)",
+                  }}
+                >
+                  <div>
+                    <div style={{ fontWeight: 650, fontSize: "0.86rem" }}>
+                      {pt.code} · {pt.name}
+                    </div>
+                    <div style={{ fontSize: "0.76rem", color: "var(--text-secondary)" }}>
+                      {pt.domain_name} · {pt.correct_count}/{pt.attempts_count} correct · {pt.avg_time_sec ?? "—"}s / {pt.target_sec}s target
+                    </div>
+                  </div>
+                  <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+                    <span className={`pill ${(pt.accuracy_pct ?? 100) < 60 ? "pill-hard" : "pill-medium"} tabular`}>
+                      {pt.accuracy_pct ?? 0}%
+                    </span>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-primary"
+                      onClick={() =>
+                        onStartDrill({
+                          mode: pt.quadrant === "accurate_slow" ? "exam" : "practice",
+                          archetype_codes: [pt.code],
+                          time_pressure: pt.quadrant === "accurate_slow" ? 0.75 : 1.0,
+                          limit: 10,
+                          title: `Fix Weak Topic · ${pt.code}: ${pt.name}`,
+                        })
+                      }
+                    >
+                      <Play size={11} /> Drill
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </section>
+
+      {/* 8-Domain Performance Breakdown */}
+      <section className="card" style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px" }}>
+          <h2 style={{ margin: 0, fontSize: "1.03rem" }}>All 8 Official Domains — Live Accuracy &amp; Weight</h2>
+          <span style={{ fontSize: "0.78rem", color: "var(--text-secondary)" }}>Sorted by section · Launch targeted domain drills in one click</span>
+        </div>
+        <div className="grid-4" style={{ gap: "10px" }}>
+          {dashboard.domains.map((dom) => (
+            <div
+              key={dom.id}
+              style={{
+                padding: "10px 12px",
+                background: "var(--bg-subtle)",
+                borderRadius: "var(--radius-sm)",
+                border: "1px solid var(--border-subtle)",
+                display: "flex",
+                flexDirection: "column",
+                justifyContent: "space-between",
+                gap: "8px",
+              }}
+            >
+              <div>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "6px" }}>
+                  <span className="pill" style={{ fontSize: "0.7rem" }}>
+                    {dom.section === "math" ? "Math" : "R&W"} · {dom.weight_pct}%
+                  </span>
+                  <span
+                    className={`pill ${
+                      dom.accuracy_pct === null ? "" : dom.accuracy_pct >= 75 ? "pill-easy" : dom.accuracy_pct >= 55 ? "pill-medium" : "pill-hard"
+                    } tabular`}
+                  >
+                    {dom.accuracy_pct !== null ? `${dom.accuracy_pct}%` : "Untested"}
+                  </span>
+                </div>
+                <strong style={{ display: "block", marginTop: "6px", fontSize: "0.86rem" }}>{dom.name}</strong>
+                <div style={{ fontSize: "0.74rem", color: "var(--text-secondary)", marginTop: "2px" }}>
+                  {dom.attempts_count > 0 ? `${dom.correct_count}/${dom.attempts_count} solved · ` : ""}
+                  Band {dom.band_score_estimate || "—"} ({dom.question_count} Qs)
+                </div>
+              </div>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() =>
+                  onStartDrill({
+                    mode: "practice",
+                    section: dom.section,
+                    domain_ids: [dom.id],
+                    limit: 10,
+                    title: `${dom.name} Drill`,
+                  })
+                }
+              >
+                <Play size={11} /> Drill Domain
+              </button>
+            </div>
+          ))}
         </div>
       </section>
 

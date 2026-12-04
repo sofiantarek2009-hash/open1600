@@ -292,7 +292,7 @@ export function App() {
                     <BookMarked size={15} /> Study Guides
                   </button>
                   <button type="button" className={`nav-btn ${view === "desmos" ? "active" : ""}`} onClick={() => navigate("desmos")}>
-                    <Calculator size={15} /> Desmos Guide
+                    <Calculator size={15} /> Tricks &amp; Desmos Guide
                   </button>
                   <button type="button" className={`nav-btn ${view === "formula_sheet" ? "active" : ""}`} onClick={() => navigate("formula_sheet")}>
                     <Ruler size={15} /> Formula Sheet
@@ -396,9 +396,11 @@ export function App() {
               session={activeSession}
               archetypes={archetypes}
               desmosTricks={curriculum.desmos_tricks}
+              domains={dashboard.domains}
               focusMode={focusMode}
               onToggleFocusMode={() => setFocusMode((v) => !v)}
               onSessionUpdate={setActiveSession}
+              onSwitchFilter={startDrill}
               onComplete={() => void refreshDashboard()}
               onExit={() => {
                 setFocusMode(false);
@@ -426,7 +428,14 @@ export function App() {
             />
           )}
           {view === "mistakes" && (
-            <MistakeClinicView onStartDrill={startDrill} onMistakesUpdated={() => void refreshDashboard()} onNotify={notify} />
+            <MistakeClinicView
+              archetypes={archetypes}
+              desmosTricks={curriculum.desmos_tricks}
+              domains={dashboard.domains}
+              onStartDrill={startDrill}
+              onMistakesUpdated={() => void refreshDashboard()}
+              onNotify={notify}
+            />
           )}
           {view === "manual" && <ManualView onNavigate={navigate} onStartDrill={startDrill} />}
           {view === "resources" && <ResourcesView />}

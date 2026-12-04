@@ -75,6 +75,13 @@ export function CommandPalette({
       run: () => onNavigate("analytics"),
     },
     {
+      id: "act_desmos_tricks",
+      group: "Views",
+      label: "Open Tricks & Full Desmos Guide",
+      hint: "Reading (x, y) intersections, ~ regressions, Math & R&W tricks sheet",
+      run: () => onNavigate("desmos"),
+    },
+    {
       id: "act_guides",
       group: "Views",
       label: "Open Study Guides & Top 12 SAT Traps",

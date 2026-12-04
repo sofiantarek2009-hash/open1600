@@ -1197,6 +1197,35 @@ dialog[open]:where(:not([data-closing])) {
   box-shadow: var(--shadow-md);
 }
 
+/* Readable Typography for Tricks & Full Desmos Guide */
+.guide-prose {
+  font-size: 0.96rem;
+  line-height: 1.68;
+  color: var(--text-primary);
+  max-width: 72ch;
+}
+
+.guide-prose p,
+.guide-prose li {
+  font-size: 0.94rem;
+  line-height: 1.66;
+}
+
+.guide-callout {
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  border-left: 3px solid var(--brand-primary);
+  background: var(--bg-subtle);
+}
+
+.guide-callout.warn {
+  border-left-color: var(--warning);
+}
+
+.guide-callout.good {
+  border-left-color: var(--success);
+}
+
 .visually-hidden {
   position: absolute !important;
   clip-path: inset(50%) !important;

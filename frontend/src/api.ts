@@ -254,17 +254,17 @@ export const api = {
   },
 
   submitAnswer: async (sessionId: string, payload: Record<string, unknown>) => {
-    // Always mirror into local analytics state cleanly if question exists locally
-    try {
-      submitAnswerLocal(sessionId, payload);
-    } catch {
-      // ignore if python-created session id
-    }
     if (await isPythonBackendAvailable()) {
+      try {
+        submitAnswerLocal(sessionId, payload);
+      } catch {
+        // ignore if python-created session id
+      }
       try {
         return await req<{
           saved: boolean;
           is_correct?: boolean;
+          cleared_from_wrong_pool?: boolean;
           correct_answer?: string;
           accepted_answers?: string[];
           rationale?: string;

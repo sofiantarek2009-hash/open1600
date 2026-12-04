@@ -38,6 +38,7 @@ import {
   hydrateImportedBank,
   upsertImportedQuestionsBatch,
 } from "./importedBankStore";
+import { reclassifyQuestionTopic } from "./browserPdfParser";
 
 interface SeedBundle {
   version: number;
@@ -216,6 +217,16 @@ export async function hydrateImportedBankLocal(): Promise<void> {
       saveState(cur);
     }
   });
+  const cached = getImportedQuestionsSync();
+  if (cached.length > 0) {
+    const archs = SEED.archetypes as unknown as ArchetypeDef[];
+    const updated = cached
+      .map((q) => reclassifyQuestionTopic(q, archs))
+      .filter((q, idx) => q !== cached[idx]);
+    if (updated.length > 0) {
+      await upsertImportedQuestionsBatch(updated);
+    }
+  }
 }
 
 export function saveState(state: PersistedState): void {
@@ -1103,7 +1114,15 @@ export function queryQuestionsLocal(
   return { total, items };
 }
 
-function selectQuestionsForSession(state: PersistedState, req: Record<string, unknown>): Question[] {
+const DIFF_RANK: Record<string, number> = { Easy: 0, Medium: 1, Hard: 2 };
+
+interface SelectedBatch {
+  questions: Question[];
+  wrongPoolRetryIds: string[];
+  repeatedMeta: Record<string, { seen_count: number; last_correct: boolean; last_answer: string }>;
+}
+
+function selectQuestionsForSession(state: PersistedState, req: Record<string, unknown>): SelectedBatch {
   const officialCbOnly = Boolean(req.official_cb_only);
   const incNonOff = officialCbOnly
     ? false
@@ -1111,9 +1130,20 @@ function selectQuestionsForSession(state: PersistedState, req: Record<string, un
     ? req.include_non_official
     : state.settings.include_non_official;
   const exBb = typeof req.exclude_bluebook === "boolean" ? req.exclude_bluebook : state.settings.exclude_bluebook;
-  const attemptedSet = new Set(state.attempts.map((a) => a.question_id));
+
+  const history = new Map<string, { seen_count: number; last_correct: boolean; last_answer: string }>();
+  for (const a of state.attempts) {
+    if (!a.user_answer?.trim()) continue;
+    const prev = history.get(a.question_id);
+    history.set(a.question_id, {
+      seen_count: (prev?.seen_count ?? 0) + 1,
+      last_correct: a.is_correct,
+      last_answer: a.user_answer,
+    });
+  }
 
   let pool = getActiveBank(state, { excludeBluebook: exBb, includeNonOfficial: incNonOff });
+  const explicitIds = (req.question_ids as string[] | undefined) || [];
   const domainIds = (req.domain_ids as string[] | undefined) || [];
   const skills = (req.skills as string[] | undefined) || [];
   const archCodes = (req.archetype_codes as string[] | undefined) || [];
@@ -1125,32 +1155,99 @@ function selectQuestionsForSession(state: PersistedState, req: Record<string, un
   const onlyMissed = Boolean(req.only_missed || req.mode === "mistake_review");
   const onlyUnseen = Boolean(req.only_unseen);
   const bookmarked = Boolean(req.bookmarked);
-  const limit = Number(req.limit || 15);
+  const mode = String(req.mode || "practice");
+  const limit = Math.max(1, Number(req.limit || 15));
 
   const matchesCore = (q: Question) => {
+    if (explicitIds.length && !explicitIds.includes(q.id)) return false;
     if (section && q.section !== section) return false;
     if (domainIds.length && !domainIds.includes(q.domain_id)) return false;
     if (skills.length && !skills.includes(q.skill)) return false;
     if (archCodes.length && !archCodes.includes(q.archetype_code)) return false;
     if (diffs.length && !diffs.includes(q.difficulty)) return false;
     if (sources.length && !sources.includes(q.source)) return false;
+    if (bookmarked && !q.bookmarked) return false;
     return true;
   };
 
-  pool = pool.filter((q) => {
-    if (!matchesCore(q)) return false;
-    if (onlyMissed && (!state.srs_cards[q.id] || state.srs_cards[q.id].resolved)) return false;
-    if (onlyUnseen && attemptedSet.has(q.id)) return false;
-    if (bookmarked && !q.bookmarked) return false;
-    return true;
-  });
-
-  if (pool.length === 0 && (onlyMissed || onlyUnseen) && !officialCbOnly) {
-    pool = getActiveBank(state, { excludeBluebook: exBb, includeNonOfficial: incNonOff }).filter(matchesCore);
+  pool = pool.filter(matchesCore);
+  if (pool.length === 0) {
+    return { questions: [], wrongPoolRetryIds: [], repeatedMeta: {} };
   }
 
-  const ordered = shuffle(pool).sort((a, b) => Number(attemptedSet.has(a.id)) - Number(attemptedSet.has(b.id)));
-  return ordered.slice(0, Math.max(1, limit));
+  const isWrongActive = (q: Question) => Boolean(state.srs_cards[q.id] && !state.srs_cards[q.id].resolved);
+  const wrongActive = shuffle(pool.filter(isWrongActive));
+  const unseen = shuffle(pool.filter((q) => !history.has(q.id) && !isWrongActive(q)));
+  const previouslyRight = shuffle(pool.filter((q) => history.has(q.id) && !isWrongActive(q)));
+
+  const wrongPoolRetryIds: string[] = [];
+  const repeatedMeta: Record<string, { seen_count: number; last_correct: boolean; last_answer: string }> = {};
+  let picked: Question[] = [];
+
+  if (explicitIds.length > 0) {
+    picked = pool.slice(0, limit);
+    for (const q of picked) {
+      if (isWrongActive(q)) wrongPoolRetryIds.push(q.id);
+    }
+  } else if (onlyMissed) {
+    picked = wrongActive.slice(0, limit);
+    for (const q of picked) wrongPoolRetryIds.push(q.id);
+  } else if (onlyUnseen) {
+    picked = unseen.slice(0, limit);
+    picked.sort((a, b) => (DIFF_RANK[a.difficulty] ?? 1) - (DIFF_RANK[b.difficulty] ?? 1));
+  } else {
+    // Primary queue strictly avoids repeating questions while unseen exist,
+    // weaving periodic retries from the Wrong Pool for active reinforcement.
+    const shouldWeaveWrong =
+      mode !== "exam" && mode !== "adaptive_mock" && wrongActive.length > 0 && limit >= 4;
+    const retryTarget = shouldWeaveWrong ? Math.min(wrongActive.length, Math.max(1, Math.floor(limit / 5)), 3) : 0;
+    const retrySlice = wrongActive.slice(0, retryTarget);
+    for (const rq of retrySlice) wrongPoolRetryIds.push(rq.id);
+
+    const remainingSlots = limit - retrySlice.length;
+    const freshSlice = unseen.slice(0, remainingSlots);
+    freshSlice.sort((a, b) => (DIFF_RANK[a.difficulty] ?? 1) - (DIFF_RANK[b.difficulty] ?? 1));
+
+    const combined: Question[] = [...freshSlice];
+    if (combined.length + retrySlice.length < limit) {
+      const needMore = limit - combined.length - retrySlice.length;
+      const extraSlice = [...wrongActive.slice(retryTarget), ...previouslyRight].slice(0, needMore);
+      combined.push(...extraSlice);
+    }
+
+    // Interleave wrong-pool retries roughly every 4th-5th slot
+    if (retrySlice.length === 0) {
+      picked = combined.slice(0, limit);
+    } else {
+      picked = [];
+      let rIdx = 0;
+      const step = Math.max(2, Math.floor(combined.length / retrySlice.length));
+      for (let i = 0; i < combined.length; i++) {
+        picked.push(combined[i]);
+        if (rIdx < retrySlice.length && (i + 1) % step === 0) {
+          picked.push(retrySlice[rIdx++]);
+        }
+      }
+      while (rIdx < retrySlice.length && picked.length < limit) {
+        picked.push(retrySlice[rIdx++]);
+      }
+      picked = picked.slice(0, limit);
+    }
+  }
+
+  const retrySet = new Set(wrongPoolRetryIds);
+  for (const q of picked) {
+    if (isWrongActive(q) && !retrySet.has(q.id)) {
+      wrongPoolRetryIds.push(q.id);
+      retrySet.add(q.id);
+    }
+    const hist = history.get(q.id);
+    if (hist) {
+      repeatedMeta[q.id] = hist;
+    }
+  }
+
+  return { questions: picked, wrongPoolRetryIds, repeatedMeta };
 }
 
 function selectModuleMixLocal(
@@ -1196,6 +1293,7 @@ function selectModuleMixLocal(
       used.add(q.id);
     }
   }
+  picked.sort((a, b) => (DIFF_RANK[a.difficulty] ?? 1) - (DIFF_RANK[b.difficulty] ?? 1));
   return picked.slice(0, limit);
 }
 
@@ -1303,14 +1401,17 @@ export function createSessionLocal(req: Record<string, unknown>): ActiveSession 
       mode === "gauntlet" && !((req.difficulties as string[] | undefined)?.length)
         ? { ...req, difficulties: ["Hard"] }
         : req;
-    let qs = selectQuestionsForSession(state, mergedReq);
-    if (qs.length === 0 && mode === "gauntlet") {
+    let batch = selectQuestionsForSession(state, mergedReq);
+    if (batch.questions.length === 0 && mode === "gauntlet") {
       // Fall back to Medium+Hard if insufficient pure Hard questions for filter
-      qs = selectQuestionsForSession(state, { ...req, difficulties: ["Hard", "Medium"] });
+      batch = selectQuestionsForSession(state, { ...req, difficulties: ["Hard", "Medium"] });
     }
+    const qs = batch.questions;
     if (qs.length === 0) {
       throw new Error(
-        officialCbOnly
+        mode === "mistake_review" || req.only_missed
+          ? "No wrong-pool questions match those filters right now."
+          : officialCbOnly
           ? "No imported Official College Board questions match your filters. Try adjusting filters or uploading more CB PDFs."
           : "No questions match your selected filters."
       );
@@ -1326,6 +1427,19 @@ export function createSessionLocal(req: Record<string, unknown>): ActiveSession 
       survival_lives: typeof req.survival_lives === "number" ? req.survival_lives : null,
       sources,
       official_cb_only: officialCbOnly,
+      wrong_pool_retry_ids: batch.wrongPoolRetryIds,
+      repeated_meta: batch.repeatedMeta,
+      filter_snapshot: {
+        section: (req.section as SectionId) || undefined,
+        domain_ids: (req.domain_ids as string[] | undefined) || [],
+        skills: (req.skills as string[] | undefined) || [],
+        archetype_codes: (req.archetype_codes as string[] | undefined) || [],
+        difficulties: (req.difficulties as string[] | undefined) || [],
+        official_cb_only: officialCbOnly,
+        only_missed: Boolean(req.only_missed || mode === "mistake_review"),
+        only_unseen: Boolean(req.only_unseen),
+        mode,
+      },
     };
     title =
       title ||
@@ -1403,6 +1517,7 @@ export function submitAnswerLocal(sessionId: string, payload: Record<string, unk
 
   sess.correct_count = state.attempts.filter((a) => a.session_id === sessionId && a.is_correct).length;
 
+  let clearedFromWrongPool = false;
   if (ans.trim() || hasSelfGrade) {
     const prevSrs = state.srs_cards[qid];
     if (!isOk) {
@@ -1421,6 +1536,7 @@ export function submitAnswerLocal(sessionId: string, payload: Record<string, unk
       };
     } else if (prevSrs && !prevSrs.resolved) {
       const next = sm2Next(prevSrs.ease, prevSrs.interval_hours, prevSrs.repetitions, 4);
+      clearedFromWrongPool = true;
       state.srs_cards[qid] = {
         ...prevSrs,
         ease: next.ease,
@@ -1428,7 +1544,7 @@ export function submitAnswerLocal(sessionId: string, payload: Record<string, unk
         repetitions: next.reps,
         next_review_at: next.nxt,
         last_quality: 4,
-        resolved: next.reps >= 2,
+        resolved: true,
       };
     }
   }
@@ -1441,6 +1557,7 @@ export function submitAnswerLocal(sessionId: string, payload: Record<string, unk
     saved: true,
     question_id: qid,
     is_correct: isOk,
+    cleared_from_wrong_pool: clearedFromWrongPool,
     correct_answer: q.correct_answer,
     accepted_answers: q.accepted_answers,
     rationale: q.rationale,

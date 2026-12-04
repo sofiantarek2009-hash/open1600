@@ -10,6 +10,7 @@ interface ComprehensiveExplanationProps {
   archetypes: ArchetypeDef[];
   desmosTricks: DesmosTrick[];
   isCorrect?: boolean;
+  clearedFromWrongPool?: boolean;
   timeSpentSec?: number;
   acceptedAnswers?: string[];
   correctAnswerOverride?: string;
@@ -28,6 +29,7 @@ export function ComprehensiveExplanation({
   archetypes,
   desmosTricks,
   isCorrect,
+  clearedFromWrongPool,
   timeSpentSec,
   acceptedAnswers,
   correctAnswerOverride,
@@ -114,6 +116,9 @@ export function ComprehensiveExplanation({
               ? `Correct (${effectiveQ.correct_answer || "Confirmed"})`
               : `Incorrect — Correct Answer: ${effectiveQ.correct_answer || "See Official Rationale"}`}
           </strong>
+          {clearedFromWrongPool && (
+            <span className="pill pill-easy">Cleared from Wrong Pool</span>
+          )}
           {sprExtras && (
             <span className="pill" style={{ fontSize: "0.75rem" }}>
               Accepted: {sprExtras}
@@ -163,9 +168,10 @@ export function ComprehensiveExplanation({
         <div
           className="card"
           style={{
-            padding: "11px 13px",
+            padding: "12px 14px",
             background: "var(--bg-surface)",
             borderColor: "var(--border-subtle)",
+            lineHeight: 1.6,
           }}
         >
           <div style={{ fontSize: "0.78rem", fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.04em", color: "var(--text-secondary)", marginBottom: "6px" }}>
@@ -195,7 +201,7 @@ export function ComprehensiveExplanation({
         <div
           className="card"
           style={{
-            padding: "11px 13px",
+            padding: "12px 14px",
             background: "var(--bg-surface)",
             borderColor: "var(--border-subtle)",
           }}
@@ -213,19 +219,22 @@ export function ComprehensiveExplanation({
         </div>
       )}
 
-      {/* Desmos Walkthrough for Math */}
-      {question.section === "math" && (rich.desmosTip || rich.desmosExpressions.length > 0) && (
+      {/* Desmos Walkthrough & How to Read Output */}
+      {question.section === "math" && (rich.desmosTip || rich.desmosExpressions.length > 0 || rich.conceptRule?.desmosReadGuide) && (
         <div
           className="card"
           style={{
-            padding: "11px 13px",
+            padding: "12px 14px",
             background: "var(--bg-surface)",
             borderColor: "var(--brand-primary)",
+            display: "flex",
+            flexDirection: "column",
+            gap: "8px",
           }}
         >
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", flexWrap: "wrap", marginBottom: "6px" }}>
-            <strong style={{ fontSize: "0.86rem", color: "var(--brand-primary)", display: "inline-flex", alignItems: "center", gap: "6px" }}>
-              <Calculator size={14} /> How to Solve in Desmos
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+            <strong style={{ fontSize: "0.88rem", color: "var(--brand-primary)", display: "inline-flex", alignItems: "center", gap: "6px" }}>
+              <Calculator size={14} /> Desmos Setup &amp; How to Read the Output
             </strong>
             {onOpenDesmos && (
               <button type="button" className="btn btn-sm btn-primary" onClick={() => onOpenDesmos(rich.desmosExpressions)}>
@@ -234,8 +243,22 @@ export function ComprehensiveExplanation({
             )}
           </div>
           {rich.desmosTip && <MathText text={rich.desmosTip} />}
+          {rich.conceptRule?.desmosReadGuide && (
+            <div
+              style={{
+                padding: "9px 11px",
+                borderRadius: "var(--radius-sm)",
+                background: "var(--cb-blue-soft)",
+                fontSize: "0.85rem",
+                lineHeight: 1.55,
+              }}
+            >
+              <strong style={{ color: "var(--brand-primary)" }}>Which Number Is the Answer in Desmos? </strong>
+              {rich.conceptRule.desmosReadGuide}
+            </div>
+          )}
           {rich.desmosExpressions.length > 0 && (
-            <div style={{ display: "flex", flexWrap: "wrap", gap: "6px", marginTop: "8px" }}>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
               {rich.desmosExpressions.map((expr, idx) => (
                 <button
                   key={`${expr}-${idx}`}
@@ -252,36 +275,59 @@ export function ComprehensiveExplanation({
         </div>
       )}
 
-      {/* Pattern, Reliable Method & Trap Takeaway */}
-      {!compact && rich.archetype && (
+      {/* Rules, Conditions & Reusable Logic for Solving Similar Questions */}
+      {(rich.conceptRule || rich.archetype) && (!compact || isCorrect === false) && (
         <div
           className="card"
           style={{
-            padding: "11px 13px",
+            padding: "12px 14px",
             background: "var(--bg-surface)",
             borderColor: "var(--border-subtle)",
-            fontSize: "0.84rem",
+            fontSize: "0.86rem",
+            lineHeight: 1.58,
             display: "flex",
             flexDirection: "column",
-            gap: "6px",
+            gap: "8px",
           }}
         >
-          <div style={{ fontWeight: 700, display: "flex", alignItems: "center", gap: "6px", color: "var(--text-primary)" }}>
-            <BookOpen size={14} color="var(--brand-primary)" />
-            Pattern Playbook: {rich.archetype.code} · {rich.archetype.name}
+          <div style={{ fontWeight: 720, fontSize: "0.9rem", display: "flex", alignItems: "center", gap: "6px", color: "var(--text-primary)" }}>
+            <BookOpen size={15} color="var(--brand-primary)" />
+            Rules &amp; Logic: {rich.conceptRule?.ruleTitle || `${rich.archetype?.code} · ${rich.archetype?.name}`}
           </div>
-          <div>
-            <strong>How to spot:</strong> <MathText text={rich.archetype.how_to_spot} />
-          </div>
-          <div>
-            <strong>Fastest method:</strong> <MathText text={rich.archetype.method} />
-          </div>
-          <div style={{ display: "flex", alignItems: "flex-start", gap: "6px", color: "var(--warning)" }}>
-            <Lightbulb size={14} style={{ flexShrink: 0, marginTop: "2px" }} />
-            <div>
-              <strong>Watch out for this trap:</strong> <MathText text={rich.archetype.main_trap} />
+
+          {rich.conceptRule ? (
+            <>
+              <div>
+                <strong>When &amp; how to use this rule:</strong> {rich.conceptRule.whenAndHow}
+              </div>
+              <div>
+                <strong>How to solve ANY similar question:</strong>
+                <ol style={{ margin: "4px 0 0", paddingLeft: "20px", display: "flex", flexDirection: "column", gap: "4px" }}>
+                  {rich.conceptRule.solveBlueprint.map((step, i) => (
+                    <li key={i}>{step}</li>
+                  ))}
+                </ol>
+              </div>
+            </>
+          ) : rich.archetype ? (
+            <>
+              <div>
+                <strong>How to spot:</strong> <MathText text={rich.archetype.how_to_spot} />
+              </div>
+              <div>
+                <strong>Fastest method:</strong> <MathText text={rich.archetype.method} />
+              </div>
+            </>
+          ) : null}
+
+          {rich.archetype?.main_trap && (
+            <div style={{ display: "flex", alignItems: "flex-start", gap: "6px", color: "var(--warning)" }}>
+              <Lightbulb size={15} style={{ flexShrink: 0, marginTop: "2px" }} />
+              <div>
+                <strong>Common trap to avoid:</strong> <MathText text={rich.archetype.main_trap} />
+              </div>
             </div>
-          </div>
+          )}
         </div>
       )}
     </div>

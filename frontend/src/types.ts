@@ -233,6 +233,19 @@ export interface ActiveSession {
     survival_lives?: number | null;
     sources?: string[];
     official_cb_only?: boolean;
+    wrong_pool_retry_ids?: string[];
+    repeated_meta?: Record<string, { seen_count: number; last_correct: boolean; last_answer: string }>;
+    filter_snapshot?: {
+      section?: SectionId;
+      domain_ids?: string[];
+      skills?: string[];
+      archetype_codes?: string[];
+      difficulties?: string[];
+      official_cb_only?: boolean;
+      only_missed?: boolean;
+      only_unseen?: boolean;
+      mode?: string;
+    };
   };
   questions: Question[];
   attempts: Record<string, SessionAttempt>;

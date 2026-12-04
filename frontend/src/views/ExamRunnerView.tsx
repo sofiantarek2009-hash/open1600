@@ -9,6 +9,7 @@ import {
   Eraser,
   Eye,
   EyeOff,
+  Filter,
   Flag,
   Grid,
   Heart,
@@ -16,6 +17,8 @@ import {
   Maximize2,
   Minimize2,
   NotebookPen,
+  RefreshCw,
+  RotateCcw,
   Sparkles,
   XCircle,
   Zap,
@@ -31,18 +34,39 @@ import { ModalDialog } from "../components/ModalDialog";
 import { OfficialFormulaSheet } from "../components/OfficialFormulaSheet";
 import { PdfCropCanvas } from "../components/PdfCropCanvas";
 import { notifyExtensionActiveQuestion, sendPromptToGeminiWeb } from "../lib/geminiBridge";
-import type { ActiveSession, ArchetypeDef, ConfidenceRating, DesmosTrick, Question, SolveMethod } from "../types";
+import type { ActiveSession, ArchetypeDef, ConfidenceRating, DesmosTrick, DomainMastery, Question, SolveMethod } from "../types";
 
 interface ExamRunnerViewProps {
   session: ActiveSession;
   archetypes?: ArchetypeDef[];
   desmosTricks?: DesmosTrick[];
+  domains?: DomainMastery[];
   focusMode: boolean;
   onToggleFocusMode: () => void;
   onSessionUpdate: (s: ActiveSession) => void;
+  onSwitchFilter?: (opts: Record<string, unknown>) => void;
   onComplete: () => void;
   onExit: () => void;
   onNotify: (msg: string) => void;
+}
+
+const DESMOS_PREF_KEY = "open1600_desmos_prefs";
+
+function loadDesmosPrefs(): { open: boolean; layout: "split" | "floating"; width: number } {
+  try {
+    const raw = sessionStorage.getItem(DESMOS_PREF_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as { open?: boolean; layout?: string; width?: number };
+      return {
+        open: Boolean(parsed.open),
+        layout: parsed.layout === "floating" ? "floating" : "split",
+        width: typeof parsed.width === "number" ? Math.min(72, Math.max(30, parsed.width)) : 48,
+      };
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return { open: false, layout: "split", width: 48 };
 }
 
 const MISTAKE_REASONS = [
@@ -59,13 +83,16 @@ export function ExamRunnerView({
   session,
   archetypes = [],
   desmosTricks = [],
+  domains = [],
   focusMode,
   onToggleFocusMode,
   onSessionUpdate,
+  onSwitchFilter,
   onComplete,
   onExit,
   onNotify,
 }: ExamRunnerViewProps) {
+  const initialDesmos = loadDesmosPrefs();
   const [queue, setQueue] = useState<Question[]>(session.questions || []);
   const [idx, setIdx] = useState(0);
   const [draftAnswer, setDraftAnswer] = useState("");
@@ -74,9 +101,31 @@ export function ExamRunnerView({
   const [eliminated, setEliminated] = useState<string[]>([]);
   const [flagged, setFlagged] = useState(false);
 
-  const [showDesmos, setShowDesmos] = useState(false);
-  const [desmosLayout, setDesmosLayout] = useState<"split" | "floating">("split");
-  const [splitWidthPct, setSplitWidthPct] = useState(48);
+  const [showDesmos, setShowDesmos] = useState(initialDesmos.open);
+  const [desmosLayout, setDesmosLayout] = useState<"split" | "floating">(initialDesmos.layout);
+  const [splitWidthPct, setSplitWidthPct] = useState(initialDesmos.width);
+  const [showFilters, setShowFilters] = useState(false);
+  const [filterDifficulty, setFilterDifficulty] = useState<string>(
+    session.config?.filter_snapshot?.difficulties?.[0] || ""
+  );
+  const [filterSection, setFilterSection] = useState<string>(
+    session.config?.filter_snapshot?.section || session.config?.section || ""
+  );
+  const [filterDomain, setFilterDomain] = useState<string>(
+    session.config?.filter_snapshot?.domain_ids?.[0] || ""
+  );
+  const [filterArchetype, setFilterArchetype] = useState<string>(
+    session.config?.filter_snapshot?.archetype_codes?.[0] || ""
+  );
+  const [filterPool, setFilterPool] = useState<"smart" | "wrong" | "cb_only" | "unseen">(
+    session.config?.filter_snapshot?.only_missed
+      ? "wrong"
+      : session.config?.filter_snapshot?.official_cb_only
+        ? "cb_only"
+        : session.config?.filter_snapshot?.only_unseen
+          ? "unseen"
+          : "smart"
+  );
   const [customDesmosExprs, setCustomDesmosExprs] = useState<string[] | null>(null);
   const [showAiDrawer, setShowAiDrawer] = useState(false);
   const [aiDrawerMode, setAiDrawerMode] = useState<"hint" | "explain" | "variant">("hint");
@@ -107,14 +156,40 @@ export function ExamRunnerView({
         desmos_tip: string;
         desmos_expressions: string[];
         rule_tag: string;
+        cleared_from_wrong_pool?: boolean;
       }
     >
   >({});
 
   useEffect(() => {
+    try {
+      sessionStorage.setItem(
+        DESMOS_PREF_KEY,
+        JSON.stringify({ open: showDesmos, layout: desmosLayout, width: splitWidthPct })
+      );
+    } catch {
+      // ignore storage errors
+    }
+  }, [showDesmos, desmosLayout, splitWidthPct]);
+
+  useEffect(() => {
     setQueue(session.questions || []);
+    setIdx(0);
     setLivesLeft(session.config?.survival_lives ?? null);
-  }, [session.id, session.questions, session.config?.survival_lives]);
+    setFilterDifficulty(session.config?.filter_snapshot?.difficulties?.[0] || "");
+    setFilterSection(session.config?.filter_snapshot?.section || session.config?.section || "");
+    setFilterDomain(session.config?.filter_snapshot?.domain_ids?.[0] || "");
+    setFilterArchetype(session.config?.filter_snapshot?.archetype_codes?.[0] || "");
+    setFilterPool(
+      session.config?.filter_snapshot?.only_missed
+        ? "wrong"
+        : session.config?.filter_snapshot?.official_cb_only
+          ? "cb_only"
+          : session.config?.filter_snapshot?.only_unseen
+            ? "unseen"
+            : "smart"
+    );
+  }, [session.id, session.questions, session.config]);
 
   const q: Question | undefined = queue[idx];
   const isCompleted = session.status === "completed";
@@ -183,6 +258,7 @@ export function ExamRunnerView({
             desmos_tip: q.desmos_tip,
             desmos_expressions: q.desmos_expressions,
             rule_tag: q.rule_tag,
+            cleared_from_wrong_pool: false,
           }
         : null));
 
@@ -233,6 +309,7 @@ export function ExamRunnerView({
 
         if (isPractice && res.correct_answer !== undefined) {
           const isOk = Boolean(res.is_correct);
+          const clearedWrong = Boolean(res.cleared_from_wrong_pool);
           setFeedbackMap((prev) => ({
             ...prev,
             [q.id]: {
@@ -244,8 +321,12 @@ export function ExamRunnerView({
               desmos_tip: res.desmos_tip || "",
               desmos_expressions: res.desmos_expressions || [],
               rule_tag: res.rule_tag || "",
+              cleared_from_wrong_pool: clearedWrong,
             },
           }));
+          if (clearedWrong) {
+            onNotify("Got it right — removed from your active Wrong Pool!");
+          }
 
           if (ans.trim()) {
             if (isOk) {
@@ -470,6 +551,8 @@ export function ExamRunnerView({
   const isSplitDesmosActive = showDesmos && desmosLayout === "split";
   const hasPdfStem = Boolean(q.pdf_ref && q.pdf_ref.stem_spans.length > 0);
   const hideRedundantPromptText = Boolean(hasPdfStem && showPdfCrop && q.pdf_ref?.has_vector_math);
+  const isWrongPoolRetry = Boolean(session.config?.wrong_pool_retry_ids?.includes(q.id));
+  const repeatInfo = session.config?.repeated_meta?.[q.id];
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
@@ -509,6 +592,11 @@ export function ExamRunnerView({
           <button type="button" className={`btn btn-sm ${showDesmos ? "btn-primary" : ""}`} onClick={() => setShowDesmos((v) => !v)}>
             <Calculator size={13} /> Desmos
           </button>
+          {!isTimedExam && onSwitchFilter && (
+            <button type="button" className={`btn btn-sm ${showFilters ? "btn-primary" : ""}`} onClick={() => setShowFilters((v) => !v)}>
+              <Filter size={13} /> Filters / Topic
+            </button>
+          )}
           <button type="button" className={`btn btn-sm ${showScratchpad ? "btn-primary" : ""}`} onClick={() => setShowScratchpad((v) => !v)}>
             <NotebookPen size={13} /> Scratchpad
           </button>
@@ -526,6 +614,131 @@ export function ExamRunnerView({
           </button>
         </div>
       </div>
+
+      {/* Live In-Session Topic & Difficulty Filters */}
+      {showFilters && !isTimedExam && onSwitchFilter && (
+        <div className="card" style={{ padding: "12px 14px", display: "flex", flexDirection: "column", gap: "10px", borderColor: "var(--brand-primary)" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px" }}>
+            <strong style={{ fontSize: "0.86rem" }}>Switch Topic, Difficulty, or Pool Live (while solving)</strong>
+            <span style={{ fontSize: "0.78rem", color: "var(--text-secondary)" }}>
+              Smart Pool auto-prioritizes unseen Easy → Medium → Hard questions and weaves in unresolved Wrong Pool items.
+            </span>
+          </div>
+          <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center" }}>
+            <div style={{ display: "flex", gap: "4px", flexWrap: "wrap" }}>
+              {(["", "Easy", "Medium", "Hard"] as const).map((diff) => (
+                <button
+                  key={diff || "all_diff"}
+                  type="button"
+                  className={`btn btn-sm ${filterDifficulty === diff ? "btn-primary" : ""}`}
+                  onClick={() => setFilterDifficulty(diff)}
+                >
+                  {diff || "All Levels"}
+                </button>
+              ))}
+            </div>
+
+            <select
+              className="select"
+              style={{ maxWidth: "160px" }}
+              value={filterSection}
+              onChange={(e) => {
+                setFilterSection(e.target.value);
+                setFilterDomain("");
+                setFilterArchetype("");
+              }}
+              aria-label="Filter section"
+            >
+              <option value="">All Sections</option>
+              <option value="math">Math</option>
+              <option value="reading_writing">Reading &amp; Writing</option>
+            </select>
+
+            <select
+              className="select"
+              style={{ maxWidth: "230px" }}
+              value={filterDomain}
+              onChange={(e) => {
+                setFilterDomain(e.target.value);
+                setFilterArchetype("");
+              }}
+              aria-label="Filter domain"
+            >
+              <option value="">All Domains</option>
+              {domains
+                .filter((d) => !filterSection || d.section === filterSection)
+                .map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.name}
+                  </option>
+                ))}
+            </select>
+
+            <select
+              className="select"
+              style={{ maxWidth: "240px" }}
+              value={filterArchetype}
+              onChange={(e) => setFilterArchetype(e.target.value)}
+              aria-label="Filter skill type"
+            >
+              <option value="">All 46 Skill Types</option>
+              {archetypes
+                .filter(
+                  (a) =>
+                    (!filterSection || a.section === filterSection) &&
+                    (!filterDomain || a.domain_id === filterDomain)
+                )
+                .map((a) => (
+                  <option key={a.code} value={a.code}>
+                    {a.code} · {a.name}
+                  </option>
+                ))}
+            </select>
+
+            <select
+              className="select"
+              style={{ maxWidth: "210px" }}
+              value={filterPool}
+              onChange={(e) => setFilterPool(e.target.value as "smart" | "wrong" | "cb_only" | "unseen")}
+              aria-label="Filter question pool"
+            >
+              <option value="smart">Smart (Unseen + Wrong Retries)</option>
+              <option value="wrong">Wrong Pool Only</option>
+              <option value="cb_only">Official CB Imported Only</option>
+              <option value="unseen">Unseen Only</option>
+            </select>
+
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={() => {
+                const domainLabel = domains.find((d) => d.id === filterDomain)?.name;
+                const archLabel = archetypes.find((a) => a.code === filterArchetype)?.name;
+                const labelParts = [
+                  filterDifficulty || "",
+                  archLabel || domainLabel || (filterSection === "math" ? "Math" : filterSection === "reading_writing" ? "Reading & Writing" : "Mixed"),
+                  filterPool === "wrong" ? "Wrong Pool" : filterPool === "cb_only" ? "Official CB" : filterPool === "unseen" ? "Unseen" : "Drill",
+                ].filter(Boolean);
+                onSwitchFilter({
+                  mode: filterPool === "wrong" ? "mistake_review" : "practice",
+                  title: labelParts.join(" · "),
+                  limit: Math.max(10, session.total_questions || 15),
+                  ...(filterSection ? { section: filterSection } : {}),
+                  ...(filterDomain ? { domain_ids: [filterDomain] } : {}),
+                  ...(filterArchetype ? { archetype_codes: [filterArchetype] } : {}),
+                  ...(filterDifficulty ? { difficulties: [filterDifficulty] } : {}),
+                  only_missed: filterPool === "wrong",
+                  only_unseen: filterPool === "unseen",
+                  official_cb_only: filterPool === "cb_only",
+                });
+                setShowFilters(false);
+              }}
+            >
+              <RefreshCw size={13} /> Apply Filter
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* 2-Pass Pacing Alert */}
       {!isCompleted && questionSec > twoPassThreshold && !currentFeedback && (
@@ -636,6 +849,19 @@ export function ExamRunnerView({
                 </span>
               )}
               <span className={`pill pill-${q.difficulty.toLowerCase()}`}>{q.difficulty}</span>
+              {isWrongPoolRetry && (
+                <span className="pill pill-medium" title="Scheduled from your active Wrong Pool — solve it correctly once to clear it">
+                  <RotateCcw size={11} /> Retry from Wrong Pool
+                </span>
+              )}
+              {!isWrongPoolRetry && repeatInfo && repeatInfo.seen_count > 0 && (
+                <span
+                  className="pill"
+                  title={repeatInfo.last_correct ? "You previously solved this question correctly; shown again because unseen matches were exhausted" : "Repeated from earlier practice"}
+                >
+                  Repeated · Seen {repeatInfo.seen_count}×
+                </span>
+              )}
               {q.is_non_official && <span className="pill pill-non-official">Non-Official</span>}
               {q.is_bluebook_active && <span className="pill">Bluebook Item</span>}
             </div>
@@ -900,6 +1126,7 @@ export function ExamRunnerView({
                 archetypes={archetypes}
                 desmosTricks={desmosTricks}
                 isCorrect={currentFeedback.is_correct}
+                clearedFromWrongPool={currentFeedback.cleared_from_wrong_pool}
                 timeSpentSec={session.attempts[q.id]?.time_spent_sec}
                 correctAnswerOverride={currentFeedback.correct_answer}
                 acceptedAnswers={currentFeedback.accepted_answers}

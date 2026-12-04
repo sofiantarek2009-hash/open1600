@@ -109,6 +109,7 @@ class SessionCreate(BaseModel):
     mode: str = "practice"  # practice | exam | adaptive_mock | module_1 | module_2_hard | module_2_easy | rapid_drill | archetype_drill | domain_drill | skill_drill | mistake_review
     title: str | None = None
     section: str | None = None
+    question_ids: list[str] = Field(default_factory=list)
     domain_ids: list[str] = Field(default_factory=list)
     skills: list[str] = Field(default_factory=list)
     archetype_codes: list[str] = Field(default_factory=list)
@@ -191,6 +192,7 @@ class GeminiNoteReq(BaseModel):
 class DrillPackExportReq(BaseModel):
     title: str = "SAT 1600 Practice Pack"
     section: str | None = None
+    question_ids: list[str] = Field(default_factory=list)
     domain_ids: list[str] = Field(default_factory=list)
     skills: list[str] = Field(default_factory=list)
     archetype_codes: list[str] = Field(default_factory=list)
@@ -479,6 +481,7 @@ def _select_questions(
     conn: sqlite3.Connection,
     *,
     section: str | None = None,
+    question_ids: list[str] | None = None,
     domain_ids: list[str] | None = None,
     skills: list[str] | None = None,
     archetype_codes: list[str] | None = None,
@@ -500,6 +503,10 @@ def _select_questions(
     if section:
         clauses.append("q.section = ?")
         params.append(section)
+    if question_ids:
+        ph = ",".join("?" for _ in question_ids)
+        clauses.append(f"q.id IN ({ph})")
+        params.extend(question_ids)
     if domain_ids:
         ph = ",".join("?" for _ in domain_ids)
         clauses.append(f"q.domain_id IN ({ph})")
@@ -540,11 +547,13 @@ def _select_questions(
     attempted_ids = {
         r[0] for r in conn.execute("SELECT DISTINCT question_id FROM attempts").fetchall()
     }
+    diff_rank = {"Easy": 0, "Medium": 1, "Hard": 2}
     random.shuffle(items)
     items.sort(
         key=lambda x: (
             0 if x["id"] not in attempted_ids else 1,
             0 if (prefer_imported and x["source"] in ("college_board_qb", "college_board_linear")) else 1,
+            diff_rank.get(x["difficulty"], 1),
         )
     )
     return items[: max(1, limit)]
@@ -965,23 +974,23 @@ def create_session(req: SessionCreate) -> dict[str, Any]:
 
         else:
             diffs = req.difficulties or (["Hard"] if req.mode == "gauntlet" else None)
-            qs = _select_questions(
-                conn,
-                section=req.section,
-                domain_ids=req.domain_ids or None,
-                skills=req.skills or None,
-                archetype_codes=req.archetype_codes or None,
-                difficulties=diffs,
-                sources=eff_sources,
-                exclude_bluebook=req.exclude_bluebook,
-                include_non_official=allow_non_off,
-                only_missed=(req.only_missed or req.mode == "mistake_review"),
-                only_unseen=req.only_unseen,
-                bookmarked=req.bookmarked,
-                limit=req.limit,
+            only_missed_mode = bool(req.only_missed or req.mode == "mistake_review")
+            explicit_ids = req.question_ids or None
+            wrong_active_ids = {
+                r[0] for r in conn.execute("SELECT question_id FROM srs_cards WHERE resolved = 0").fetchall()
+            }
+            should_weave_wrong = (
+                req.mode not in ("exam", "adaptive_mock")
+                and not only_missed_mode
+                and not req.only_unseen
+                and not explicit_ids
+                and req.limit >= 4
+                and len(wrong_active_ids) > 0
             )
-            if not qs and (req.only_missed or req.only_unseen) and not req.official_cb_only:
-                qs = _select_questions(
+            retry_qs: list[dict[str, Any]] = []
+            if should_weave_wrong:
+                retry_target = min(3, max(1, req.limit // 5))
+                retry_qs = _select_questions(
                     conn,
                     section=req.section,
                     domain_ids=req.domain_ids or None,
@@ -991,11 +1000,93 @@ def create_session(req: SessionCreate) -> dict[str, Any]:
                     sources=eff_sources,
                     exclude_bluebook=req.exclude_bluebook,
                     include_non_official=allow_non_off,
-                    limit=req.limit,
+                    only_missed=True,
+                    bookmarked=req.bookmarked,
+                    limit=retry_target,
                 )
+
+            retry_id_set = {q["id"] for q in retry_qs}
+            qs = _select_questions(
+                conn,
+                section=req.section,
+                question_ids=explicit_ids,
+                domain_ids=req.domain_ids or None,
+                skills=req.skills or None,
+                archetype_codes=req.archetype_codes or None,
+                difficulties=diffs,
+                sources=eff_sources,
+                exclude_bluebook=req.exclude_bluebook,
+                include_non_official=allow_non_off,
+                only_missed=only_missed_mode,
+                only_unseen=req.only_unseen,
+                bookmarked=req.bookmarked,
+                exclude_ids=retry_id_set or None,
+                limit=max(1, req.limit - len(retry_qs)) if retry_qs else req.limit,
+            )
+            if not qs and req.only_unseen and not only_missed_mode and not req.official_cb_only:
+                qs = _select_questions(
+                    conn,
+                    section=req.section,
+                    question_ids=explicit_ids,
+                    domain_ids=req.domain_ids or None,
+                    skills=req.skills or None,
+                    archetype_codes=req.archetype_codes or None,
+                    difficulties=diffs,
+                    sources=eff_sources,
+                    exclude_bluebook=req.exclude_bluebook,
+                    include_non_official=allow_non_off,
+                    bookmarked=req.bookmarked,
+                    exclude_ids=retry_id_set or None,
+                    limit=max(1, req.limit - len(retry_qs)) if retry_qs else req.limit,
+                )
+
+            if retry_qs and qs:
+                interleaved: list[dict[str, Any]] = []
+                r_idx = 0
+                step = max(2, len(qs) // len(retry_qs))
+                for i, item in enumerate(qs):
+                    interleaved.append(item)
+                    if r_idx < len(retry_qs) and (i + 1) % step == 0:
+                        interleaved.append(retry_qs[r_idx])
+                        r_idx += 1
+                while r_idx < len(retry_qs) and len(interleaved) < req.limit:
+                    interleaved.append(retry_qs[r_idx])
+                    r_idx += 1
+                qs = interleaved[: req.limit]
+            elif retry_qs and not qs:
+                qs = retry_qs[: req.limit]
+
             if not qs:
-                raise HTTPException(status_code=400, detail="No questions match your selected filters.")
+                msg = (
+                    "No wrong-pool questions match those filters right now."
+                    if only_missed_mode
+                    else "No questions match your selected filters."
+                )
+                raise HTTPException(status_code=400, detail=msg)
+
             q_ids = [q["id"] for q in qs]
+            wrong_pool_retry_ids = [qid for qid in q_ids if qid in wrong_active_ids]
+            repeated_meta: dict[str, dict[str, Any]] = {}
+            if q_ids:
+                ph_meta = ",".join("?" for _ in q_ids)
+                hist_rows = conn.execute(
+                    f"""
+                    SELECT question_id, user_answer, is_correct
+                    FROM attempts
+                    WHERE question_id IN ({ph_meta}) AND trim(COALESCE(user_answer, '')) != ''
+                    ORDER BY id ASC
+                    """,
+                    q_ids,
+                ).fetchall()
+                for hr in hist_rows:
+                    qid_h = hr["question_id"]
+                    prev_h = repeated_meta.get(qid_h, {"seen_count": 0, "last_correct": False, "last_answer": ""})
+                    repeated_meta[qid_h] = {
+                        "seen_count": int(prev_h["seen_count"]) + 1,
+                        "last_correct": bool(hr["is_correct"]),
+                        "last_answer": hr["user_answer"] or "",
+                    }
+
             if req.title:
                 title = req.title
             elif req.mode == "mistake_review":
@@ -1018,12 +1109,26 @@ def create_session(req: SessionCreate) -> dict[str, Any]:
             is_timed = req.mode in ("exam", "gauntlet") or tp < 1.0
             cfg = {
                 "stage": "gauntlet" if req.mode == "gauntlet" else "single",
+                "section": req.section,
                 "question_ids": q_ids,
                 "official_cb_only": req.official_cb_only,
                 "sources": eff_sources or [],
                 "time_pressure": tp,
                 "survival_lives": req.survival_lives,
                 "time_limit_sec": max(30, round(len(q_ids) * time_per_q * tp)) if is_timed else None,
+                "wrong_pool_retry_ids": wrong_pool_retry_ids,
+                "repeated_meta": repeated_meta,
+                "filter_snapshot": {
+                    "section": req.section,
+                    "domain_ids": req.domain_ids,
+                    "skills": req.skills,
+                    "archetype_codes": req.archetype_codes,
+                    "difficulties": req.difficulties,
+                    "official_cb_only": req.official_cb_only,
+                    "only_missed": only_missed_mode,
+                    "only_unseen": req.only_unseen,
+                    "mode": req.mode,
+                },
             }
             total_q = len(q_ids)
 
@@ -1110,7 +1215,8 @@ def submit_answer(session_id: str, req: AnswerSubmit) -> dict[str, Any]:
         )
         conn.execute("UPDATE sessions SET correct_count = ? WHERE id = ?", (corr_cnt, session_id))
 
-        if req.user_answer.strip():
+        cleared_from_wrong_pool = False
+        if req.user_answer.strip() or req.self_graded_correct is not None:
             srs_row = conn.execute("SELECT * FROM srs_cards WHERE question_id = ?", (req.question_id,)).fetchone()
             if not is_ok:
                 if srs_row:
@@ -1135,14 +1241,14 @@ def submit_answer(session_id: str, req: AnswerSubmit) -> dict[str, Any]:
                     )
             elif srs_row and not srs_row["resolved"]:
                 ease, ivl, reps, nxt = compute_sm2_next_review(srs_row["ease"], srs_row["interval_hours"], srs_row["repetitions"], 4)
-                resolved = 1 if reps >= 2 else 0
+                cleared_from_wrong_pool = True
                 conn.execute(
                     """
                     UPDATE srs_cards
-                    SET ease = ?, interval_hours = ?, repetitions = ?, next_review_at = ?, last_quality = 4, resolved = ?
+                    SET ease = ?, interval_hours = ?, repetitions = ?, next_review_at = ?, last_quality = 4, resolved = 1
                     WHERE question_id = ?
                     """,
-                    (ease, ivl, reps, nxt, resolved, req.question_id),
+                    (ease, ivl, reps, nxt, req.question_id),
                 )
 
         if s_row["mode"] in ("exam", "adaptive_mock", "module_1", "module_2_hard", "module_2_easy"):
@@ -1152,6 +1258,7 @@ def submit_answer(session_id: str, req: AnswerSubmit) -> dict[str, Any]:
             "saved": True,
             "question_id": req.question_id,
             "is_correct": is_ok,
+            "cleared_from_wrong_pool": cleared_from_wrong_pool,
             "correct_answer": q["correct_answer"],
             "accepted_answers": q["accepted_answers"],
             "rationale": q["rationale"],

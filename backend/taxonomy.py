@@ -233,6 +233,7 @@ SKILL_ALIASES: dict[str, tuple[str, str]] = {
 
 def _clean(text: str) -> str:
     text = (text or "").strip().lower()
+    text = re.sub(r"\bpropor\s+tional\b", "proportional", text)
     text = re.sub(r"\s+", " ", text)
     return text
 

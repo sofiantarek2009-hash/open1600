@@ -13,6 +13,7 @@ import {
   extractTrapsFromRationale,
   fixPdfSplitGlyphs,
   matchArchetypeForSkill,
+  normalizeCbSkillName,
 } from "./browserPdfParser";
 
 const DOMAINS: Array<[string, string, string, SectionId]> = [
@@ -72,7 +73,7 @@ export async function parseJsonlFileInBrowser(
       skippedOther++;
       continue;
     }
-    const skill = rest.slice(dom[0].length).trim() || dom[2];
+    const skill = normalizeCbSkillName(rest.slice(dom[0].length).trim() || dom[2], dom[2], raw);
     if (dom[3] === "math" && HAS_GAP.test(raw)) {
       skippedImages++;
       continue;

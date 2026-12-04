@@ -58,10 +58,62 @@ const DOMAIN_DEFS: Array<[string, string, string, SectionId, RegExp]> = [
 
 // PDF glyph kerning occasionally injects a space inside "rt" ligatures ("repor ted", "proper ty").
 const SPLIT_RT_RE =
-  /\b(Mar|[Rr]epor|[Pp]ar|[Vv]er|[Ii]nver|[Uu]ncer|[Ii]mpor|[Ss]uppor|[Ee]xpor|[Cc]er|[Ss]hor|[Ee]xper|[Ss]or|[Pp]or|[Aa]r|[Dd]ep|[Aa]ler|[Ee]ffor|[Ss]tar|[Ss]por|[Ss]ummar|[Cc]our) (t[a-z]*)\b/g;
+  /\b(Mar|[Rr]epor|[Pp]ar|[Vv]er|[Ii]nver|[Uu]ncer|[Ii]mpor|[Ss]uppor|[Ee]xpor|[Cc]er|[Ss]hor|[Ee]xper|[Ss]or|[Pp]or|[Pp]ropor|[Aa]r|[Dd]ep|[Aa]ler|[Ee]ffor|[Ss]tar|[Ss]por|[Ss]ummar|[Cc]our) (t[a-z]*)\b/g;
 
 export function fixPdfSplitGlyphs(text: string): string {
   return text.replace(SPLIT_RT_RE, (_m, a, b) => `${a}${b}`).replace(/\u00a0/g, " ");
+}
+
+const CANONICAL_CB_SKILLS: Array<[RegExp, string]> = [
+  [/^cross[- ]text connections$/i, "Cross-Text Connections"],
+  [/^words in context$/i, "Words in Context"],
+  [/^text structure and purpose$/i, "Text Structure and Purpose"],
+  [/^central ideas and details$/i, "Central Ideas and Details"],
+  [/^inferences$/i, "Inferences"],
+  [/^command of evidence:\s*quantitative$/i, "Command of Evidence: Quantitative"],
+  [/^command of evidence:\s*textual$/i, "Command of Evidence: Textual"],
+  [/^command of evidence$/i, "Command of Evidence"],
+  [/^rhetorical synthesis$/i, "Rhetorical Synthesis"],
+  [/^transitions$/i, "Transitions"],
+  [/^boundaries$/i, "Boundaries"],
+  [/^form,\s*structure,\s*and\s*sense$/i, "Form, Structure, and Sense"],
+  [/^linear equations in one variable$/i, "Linear equations in one variable"],
+  [/^linear equations in two variables$/i, "Linear equations in two variables"],
+  [/^linear functions$/i, "Linear functions"],
+  [/^linear inequalities in one or two variables$/i, "Linear inequalities in one or two variables"],
+  [/^systems of two linear equations in two variables$/i, "Systems of two linear equations in two variables"],
+  [/^equivalent expressions$/i, "Equivalent expressions"],
+  [/^nonlinear equations in one variable and systems of equations in two variables$/i, "Nonlinear equations in one variable and systems of equations in two variables"],
+  [/^nonlinear equations in one variable$/i, "Nonlinear equations in one variable"],
+  [/^systems of equations in two variables$/i, "Systems of equations in two variables"],
+  [/^nonlinear functions$/i, "Nonlinear functions"],
+  [/^area and volume$/i, "Area and volume"],
+  [/^circles$/i, "Circles"],
+  [/^lines,\s*angles,\s*and\s*triangles$/i, "Lines, angles, and triangles"],
+  [/^right triangles and trigonometry$/i, "Right triangles and trigonometry"],
+  [/^ratios,\s*rates,\s*proportional relationships,\s*and units$/i, "Ratios, rates, proportional relationships, and units"],
+  [/^percentages$/i, "Percentages"],
+  [/^probability and conditional probability$/i, "Probability and conditional probability"],
+  [/^inference from sample statistics and margin of error$/i, "Inference from sample statistics and margin of error"],
+  [/^one-variable data/i, "One-variable data: Distributions and measures of center and spread"],
+  [/^two-variable data/i, "Two-variable data: Models and scatterplots"],
+  [/^evaluating statistical claims/i, "Evaluating statistical claims: Observational studies and experiments"],
+];
+
+export function normalizeCbSkillName(rawSkill: string, domainName: string, chunkText = ""): string {
+  const cleaned = fixPdfSplitGlyphs(rawSkill || "").replace(/\s+/g, " ").trim();
+  if (!cleaned) return domainName;
+  for (const [rx, canonical] of CANONICAL_CB_SKILLS) {
+    if (rx.test(cleaned)) {
+      if (canonical === "Command of Evidence" && chunkText) {
+        return /\b(table|graph|chart|figure|plot|bar|survey|data from)\b/i.test(chunkText)
+          ? "Command of Evidence: Quantitative"
+          : "Command of Evidence: Textual";
+      }
+      return canonical;
+    }
+  }
+  return cleaned;
 }
 
 function joinSpansTightly(spans: PositionedSpan[]): string {
@@ -159,6 +211,85 @@ export function extractAcceptedAnswersFromBlock(
   return { correct: "", accepted: [] };
 }
 
+function pickDeterministicArchetypeCode(skill: string, domainId: string, chunkText: string): string | null {
+  const s = normalizeCbSkillName(skill, domainId, chunkText).toLowerCase().trim();
+  const txt = chunkText.toLowerCase();
+
+  // Algebra (exact/non-overlapping checks so "nonlinear" and "systems" never collide)
+  if (s === "linear equations in one variable") {
+    return /absolute value|\|\s*[^|]+\|/.test(txt) ? "A3" : "A1";
+  }
+  if (s.startsWith("systems of two linear equations")) {
+    return /no solution|infinitely many|\bconstant\b|value of [a-z] for which/.test(txt) ? "A2" : "A7";
+  }
+  if (s === "linear equations in two variables") return "A6";
+  if (s === "linear functions") {
+    return /\b(table|ordered pair|passes through|f\(\d|points\s*\()/.test(txt) ? "A5" : "A4";
+  }
+  if (s.startsWith("linear inequalities")) return "A8";
+
+  // Advanced Math
+  if (s === "equivalent expressions") {
+    return /radical|square root|cube root|fractional exponent|rational exponent|\^\{\s*\\frac/.test(txt) ? "M2" : "M1";
+  }
+  if (s.startsWith("nonlinear equations") || s.startsWith("systems of equations")) {
+    if (domainId === "advanced_math" || s.startsWith("nonlinear") || s.startsWith("systems of equations")) {
+      if (/\bsystem|intersect|xy-plane/.test(txt) && s !== "nonlinear equations in one variable") return "M7";
+      if (/no real|one real|two real|distinct real|exactly one real|discriminant/.test(txt)) return "M5";
+      if (/for all values|for all real|identity|is equivalent to/.test(txt)) return "M6";
+      if (/extraneous|square root|cube root|radical|\bdenominator/.test(txt)) return "M4";
+      return s.startsWith("systems of equations") ? "M7" : "M3";
+    }
+  }
+  if (s === "nonlinear functions") {
+    return /exponential|growth|decay|doubles|triples|halves|compound|every \d+ (year|month|day|hour)/.test(txt) ? "M9" : "M8";
+  }
+
+  // Problem-Solving & Data Analysis
+  if (s.startsWith("ratios, rates")) return "S1";
+  if (s === "percentages") return "S2";
+  if (s.startsWith("one-variable data")) return "S3";
+  if (s.startsWith("two-variable data")) return "S4";
+  if (s.startsWith("probability")) return "S5";
+  if (s.startsWith("inference from sample") || s.includes("margin of error")) return "S6";
+  if (s.startsWith("evaluating statistical claims") || s.startsWith("observational studies")) return "S7";
+
+  // Geometry & Trigonometry
+  if (s === "area and volume") {
+    return /\bscale\b|doubled|tripled|times as large|similar solids|inscribed|ratio of/.test(txt) ? "G2" : "G1";
+  }
+  if (s === "lines, angles, and triangles") {
+    return /\bsimilar\b|correspond|proportional/.test(txt) ? "G4" : "G3";
+  }
+  if (s === "right triangles and trigonometry") {
+    return /\b(sin|cos|tan|sine|cosine|tangent|complementary)\b/.test(txt) ? "G6" : "G5";
+  }
+  if (s === "circles") {
+    return /\b(arc|radian|sector|central angle|circumference)\b/.test(txt) ? "G8" : "G7";
+  }
+
+  // Reading & Writing
+  if (s === "boundaries") {
+    return /\bcolon\b|—|--|nonessential|appositive/.test(txt) ? "E2" : "E1";
+  }
+  if (s.startsWith("form, structure")) {
+    if (/^(?:having|being|while|although|when|after|before|despite|known|born|built|using)\b/i.test(chunkText.trim())) return "E5";
+    return /\b(are|were|have|has|is|was)\b/.test(txt) ? "E3" : "E4";
+  }
+  if (s === "transitions") return "X1";
+  if (s === "rhetorical synthesis") return "X2";
+  if (s.startsWith("central ideas")) return "I1";
+  if (s === "inferences") return "I2";
+  if (s.startsWith("command of evidence")) {
+    return s.includes("quantitative") || /\b(table|graph|chart|figure|plot|bar|survey|data from)\b/.test(txt) ? "I4" : "I3";
+  }
+  if (s === "words in context") return "C1";
+  if (s.startsWith("text structure")) return "C2";
+  if (s.startsWith("cross-text")) return "C3";
+
+  return null;
+}
+
 export function matchArchetypeForSkill(
   skill: string,
   domainId: string,
@@ -168,7 +299,15 @@ export function matchArchetypeForSkill(
   const candidates = archetypes.filter((a) => a.domain_id === domainId);
   if (candidates.length === 0) return { code: "", name: "" };
 
-  const normSkill = skill.toLowerCase().replace(/[^a-z0-9\s]/g, " ");
+  const exactCode = pickDeterministicArchetypeCode(skill, domainId, chunkText);
+  if (exactCode) {
+    const found = archetypes.find((a) => a.code === exactCode);
+    if (found) return { code: found.code, name: found.name };
+  }
+
+  const normSkill = normalizeCbSkillName(skill, domainId, chunkText)
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, " ");
   const skillWords = normSkill.split(/\s+/).filter((w) => w.length >= 4);
   const fullLower = `${skill} ${chunkText.slice(0, 600)}`.toLowerCase();
 
@@ -199,6 +338,21 @@ export function matchArchetypeForSkill(
   }
 
   return { code: best.code, name: best.name };
+}
+
+export function reclassifyQuestionTopic(q: Question, archetypes: ArchetypeDef[]): Question {
+  const cleanSkill = normalizeCbSkillName(q.skill || q.domain_name, q.domain_name, `${q.passage} ${q.prompt} ${q.rationale}`);
+  const arch = matchArchetypeForSkill(cleanSkill, q.domain_id, `${q.passage} ${q.prompt} ${q.rationale}`, archetypes);
+  if (q.skill === cleanSkill && q.archetype_code === arch.code && q.archetype_name === arch.name) {
+    return q;
+  }
+  return {
+    ...q,
+    skill: cleanSkill,
+    archetype_code: arch.code,
+    archetype_name: arch.name,
+    rule_tag: arch.code ? `${arch.code}: ${arch.name}` : cleanSkill || q.domain_name,
+  };
 }
 
 function detectDomainAndSkillFromHeader(
@@ -292,7 +446,7 @@ function detectDomainAndSkillFromHeader(
     domainId: finalDom[1],
     domainName: finalDom[2],
     section: finalDom[3],
-    skill: colSkill || finalDom[2],
+    skill: normalizeCbSkillName(colSkill || finalDom[2], finalDom[2], fallbackText),
     difficulty,
   };
 }
