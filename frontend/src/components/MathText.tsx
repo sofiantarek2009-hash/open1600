@@ -50,11 +50,16 @@ function markdownToHtml(text: string): { html: string; mathTokens: MathToken[] }
   const blocks: string[] = [];
   let i = 0;
 
+  const isTableStart = (idx: number): boolean =>
+    idx + 1 < lines.length &&
+    lines[idx].trim().startsWith("|") &&
+    /^\|[\s:]*-{2,}/.test(lines[idx + 1].trim());
+
   while (i < lines.length) {
     const line = lines[i];
 
     // Markdown table block
-    if (line.trim().startsWith("|") && i + 1 < lines.length && lines[i + 1].trim().startsWith("|---")) {
+    if (isTableStart(i)) {
       const tableLines: string[] = [];
       while (i < lines.length && lines[i].trim().startsWith("|")) {
         tableLines.push(lines[i].trim());
@@ -93,7 +98,11 @@ function markdownToHtml(text: string): { html: string; mathTokens: MathToken[] }
     }
 
     const paraLines: string[] = [];
-    while (i < lines.length && lines[i].trim() && !lines[i].trim().startsWith("|") && !/^\s*-\s+/.test(lines[i])) {
+    while (i < lines.length && lines[i].trim() && !isTableStart(i) && !/^\s*-\s+/.test(lines[i])) {
+      paraLines.push(renderInlineMarkdownAndExtractMath(lines[i], mathTokens));
+      i++;
+    }
+    if (paraLines.length === 0) {
       paraLines.push(renderInlineMarkdownAndExtractMath(lines[i], mathTokens));
       i++;
     }

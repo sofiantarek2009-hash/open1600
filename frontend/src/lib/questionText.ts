@@ -22,6 +22,7 @@ function fixSplitGlyphs(s: string): string {
     .replace(/\btur\s+tle(s?)/gi, "turtle$1")
     .replace(/\bwor\s+th/gi, "worth")
     .replace(/\bMacAr\s+thur\b/g, "MacArthur")
+    .replace(/\bCECIL\s+Y\b/g, "CECILY")
     .replace(/([A-Za-z0-9])\s+-([a-z])/g, "$1-$2")
     .replace(/([A-Za-z])-\s+(?!(?:and|or|to|but|nor)\b)([a-z])/g, "$1-$2")
     .replace(/([A-Za-z0-9°\)”"’])\s+([.,;:?!])/g, "$1$2");
@@ -41,7 +42,7 @@ export function cleanStemText(text: string): string {
 }
 
 function needsCleaning(text: string): boolean {
-  return /Assessment\s+T\s?est|Correct\s*Answer\s*:|\bID\s*:\s*[a-z0-9_-]{5,16}\s+Answer\b|^\s*(?:Question\s+)?ID\s*:|\bAnswer\s*$|\b(?:gr\s+aph|Ear\s+th|proper\s+ty|ver\s+tex|tur\s+tles?|MacAr\s+thur)\b|[A-Za-z0-9]\s+-[a-z]|[A-Za-z0-9°”’]\s+[.,;:?!]/i.test(
+  return /Assessment\s+T\s?est|Correct\s*Answer\s*:|\bID\s*:\s*[a-z0-9_-]{5,16}\s+Answer\b|^\s*(?:Question\s+)?ID\s*:|\bAnswer\s*$|\b(?:gr\s+aph|Ear\s+th|proper\s+ty|ver\s+tex|tur\s+tles?|MacAr\s+thur|CECIL\s+Y)\b|[A-Za-z0-9]\s+-[a-z]|[A-Za-z0-9°”’]\s+[.,;:?!]/i.test(
     text
   );
 }
