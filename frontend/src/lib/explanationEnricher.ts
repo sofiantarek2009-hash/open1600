@@ -36,7 +36,11 @@ export function parseRationaleBreakdown(
   const choiceBreakdowns: Record<string, string> = {};
   if (existingTraps) {
     for (const [k, v] of Object.entries(existingTraps)) {
-      if (v && v.trim()) choiceBreakdowns[k.toUpperCase()] = v.trim();
+      if (v && v.trim()) {
+        choiceBreakdowns[k.toUpperCase()] = v
+          .replace(/^(Choice|Option)\s+([A-D])\s+(?:hoice|ption)\s+\2\b/i, "$1 $2")
+          .trim();
+      }
     }
   }
 
