@@ -154,10 +154,16 @@ export function AnalyticsView({ dashboard, analytics, onStartDrill, onDrillSimil
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: "12px" }}>
             <div style={{ flex: "1 1 360px" }}>
               <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
-                <span className="pill pill-blue">Honest Score Level Evaluator</span>
+                <span className="pill pill-blue">3PL IRT + Blueprint Evaluator</span>
                 {honest.ready && (
                   <span className="pill tabular" style={{ textTransform: "capitalize" }}>
                     {honest.confidence} confidence · {honest.sample_size} answered
+                  </span>
+                )}
+                {Boolean(honest.last_delta_pts) && (
+                  <span className={`pill tabular ${(honest.last_delta_pts ?? 0) > 0 ? "pill-easy" : "pill-hard"}`}>
+                    {(honest.last_delta_pts ?? 0) > 0 ? "+" : ""}
+                    {honest.last_delta_pts} pts last Q
                   </span>
                 )}
                 {honest.pacing_drag_pts > 0 && (
@@ -170,20 +176,59 @@ export function AnalyticsView({ dashboard, analytics, onStartDrill, onDrillSimil
                   : "Solve Your First Question for a Live Score Read"}
               </h2>
               <p style={{ margin: 0, fontSize: "0.88rem", color: "var(--text-primary)", lineHeight: 1.55 }}>{honest.verdict}</p>
+              {honest.ready && honest.difficulty_breakdown && (
+                <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", marginTop: "8px" }}>
+                  {(["Easy", "Medium", "Hard"] as const).map((tier) => {
+                    const st = honest.difficulty_breakdown![tier];
+                    if (!st || st.total === 0) return null;
+                    return (
+                      <span key={tier} className={`pill pill-${tier.toLowerCase()} tabular`} style={{ fontSize: "0.74rem" }}>
+                        {tier}: {st.correct}/{st.total} ({Math.round((st.correct / st.total) * 100)}%)
+                      </span>
+                    );
+                  })}
+                </div>
+              )}
             </div>
             {honest.ready && (
               <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
-                <div className="overview-tile" style={{ minWidth: "150px", background: "var(--bg-surface)" }}>
-                  <strong className="tabular">{honest.rw_est}</strong>
-                  <span>R&amp;W ({honest.rw_routing})</span>
+                <div className="overview-tile" style={{ minWidth: "170px", background: "var(--bg-surface)" }}>
+                  <strong className="tabular">
+                    {honest.rw_est}
+                    {honest.rw_sem ? ` (±${honest.rw_sem})` : ""}
+                  </strong>
+                  <span>
+                    R&amp;W ·{" "}
+                    {honest.rw_tested && honest.rw_hard_m2_prob !== undefined
+                      ? `${Math.round(honest.rw_hard_m2_prob * 100)}% Hard M2`
+                      : honest.rw_routing}
+                  </span>
                 </div>
-                <div className="overview-tile" style={{ minWidth: "150px", background: "var(--bg-surface)" }}>
-                  <strong className="tabular">{honest.math_est}</strong>
-                  <span>Math ({honest.math_routing})</span>
+                <div className="overview-tile" style={{ minWidth: "170px", background: "var(--bg-surface)" }}>
+                  <strong className="tabular">
+                    {honest.math_est}
+                    {honest.math_sem ? ` (±${honest.math_sem})` : ""}
+                  </strong>
+                  <span>
+                    Math ·{" "}
+                    {honest.math_tested && honest.math_hard_m2_prob !== undefined
+                      ? `${Math.round(honest.math_hard_m2_prob * 100)}% Hard M2`
+                      : honest.math_routing}
+                  </span>
                 </div>
               </div>
             )}
           </div>
+          {honest.ready && honest.domain_breakdown && (
+            <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", marginTop: "10px", paddingTop: "10px", borderTop: "1px solid var(--border-subtle)" }}>
+              {honest.domain_breakdown.map((d) => (
+                <span key={d.domain_id} className="pill tabular" style={{ fontSize: "0.73rem" }}>
+                  {d.name} ({d.weight_pct}%): <strong>{d.est_score || "--"}</strong>
+                  {d.attempts > 0 ? ` · ${d.accuracy_pct}% (${d.attempts})` : " · prior"}
+                </span>
+              ))}
+            </div>
+          )}
         </section>
       )}
 

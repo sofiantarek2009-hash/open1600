@@ -203,6 +203,24 @@ export interface DashboardData {
     score_high: number;
     rw_est: number;
     math_est: number;
+    rw_sem?: number;
+    math_sem?: number;
+    rw_hard_m2_prob?: number;
+    math_hard_m2_prob?: number;
+    rw_tested?: boolean;
+    math_tested?: boolean;
+    last_delta_pts?: number;
+    model_version?: string;
+    difficulty_breakdown?: Record<"Easy" | "Medium" | "Hard", { correct: number; total: number }>;
+    domain_breakdown?: Array<{
+      domain_id: string;
+      name: string;
+      section: SectionId;
+      weight_pct: number;
+      est_score: number;
+      attempts: number;
+      accuracy_pct: number | null;
+    }>;
     rw_routing: "Hard Module 2" | "Borderline" | "Standard Module 2 (Cap ~600)" | "Untested";
     math_routing: "Hard Module 2" | "Borderline" | "Standard Module 2 (Cap ~600)" | "Untested";
     pacing_drag_pts: number;
@@ -248,6 +266,14 @@ export interface ActiveSession {
     survival_lives?: number | null;
     sources?: string[];
     official_cb_only?: boolean;
+    practice_form?: number | null;
+    blueprint_summary?: {
+      domain_counts: Record<string, number>;
+      difficulty_counts: Record<string, number>;
+      spr_count: number;
+      official_cb_count: number;
+      total: number;
+    };
     wrong_pool_retry_ids?: string[];
     repeated_meta?: Record<string, { seen_count: number; last_correct: boolean; last_answer: string }>;
     filter_snapshot?: {

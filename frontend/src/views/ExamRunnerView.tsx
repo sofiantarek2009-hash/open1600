@@ -36,10 +36,11 @@ import { OfficialFormulaSheet } from "../components/OfficialFormulaSheet";
 import { PdfCropCanvas } from "../components/PdfCropCanvas";
 import { notifyExtensionActiveQuestion, sendPromptToGeminiWeb } from "../lib/geminiBridge";
 import { resolveMediaSrc } from "../lib/mediaUrl";
-import type { ActiveSession, ArchetypeDef, ConfidenceRating, DesmosTrick, DomainMastery, Question, SolveMethod } from "../types";
+import type { ActiveSession, ArchetypeDef, ConfidenceRating, DashboardData, DesmosTrick, DomainMastery, Question, SolveMethod } from "../types";
 
 interface ExamRunnerViewProps {
   session: ActiveSession;
+  dashboard?: DashboardData;
   archetypes?: ArchetypeDef[];
   desmosTricks?: DesmosTrick[];
   domains?: DomainMastery[];
@@ -87,6 +88,7 @@ const TIMED_MODES = new Set(["exam", "adaptive_mock", "module_1", "module_2_hard
 
 export function ExamRunnerView({
   session,
+  dashboard,
   archetypes = [],
   desmosTricks = [],
   domains = [],
@@ -643,6 +645,50 @@ export function ExamRunnerView({
           </span>
           {pressure < 1 && <span className="pill pill-medium">{pressure}× speed</span>}
           {session.mode === "adaptive_mock" && <span className="pill">{stageName.replace("_", " ").toUpperCase()}</span>}
+          {dashboard?.honest_projection?.ready && (
+            <span
+              className="pill pill-blue tabular"
+              title={`Live 3PL IRT Estimate: R&W ${dashboard.honest_projection.rw_est} · Math ${dashboard.honest_projection.math_est} · Range ${dashboard.honest_projection.score_low}–${dashboard.honest_projection.score_high}`}
+            >
+              Est. {dashboard.honest_projection.score_mid}
+              {!isTimedExam && Boolean(dashboard.honest_projection.last_delta_pts) && (
+                <strong
+                  style={{
+                    marginLeft: "4px",
+                    color: (dashboard.honest_projection.last_delta_pts ?? 0) > 0 ? "var(--success)" : "var(--danger)",
+                  }}
+                >
+                  {(dashboard.honest_projection.last_delta_pts ?? 0) > 0 ? "+" : ""}
+                  {dashboard.honest_projection.last_delta_pts}
+                </strong>
+              )}
+            </span>
+          )}
+          {session.config?.blueprint_summary && (
+            <span
+              className="pill tabular"
+              style={{ fontSize: "0.72rem" }}
+              title="Aligned strictly to the official Digital SAT Assessment Framework"
+            >
+              {session.config.blueprint_summary.official_cb_count === session.config.blueprint_summary.total ? "100% CB Blueprint" : "SAT Blueprint"}:{" "}
+              {Object.entries(session.config.blueprint_summary.domain_counts)
+                .map(([k, v]) => {
+                  const abbr: Record<string, string> = {
+                    algebra: "Alg",
+                    advanced_math: "Adv",
+                    problem_solving_data: "PSDA",
+                    geometry_trig: "Geo",
+                    craft_structure: "C&S",
+                    info_ideas: "I&I",
+                    standard_english: "SEC",
+                    expression_ideas: "EoI",
+                  };
+                  return `${abbr[k] || k} ${v}`;
+                })
+                .join(" · ")}
+              {session.config.blueprint_summary.spr_count > 0 ? ` · ${session.config.blueprint_summary.spr_count} Grid-In` : ""}
+            </span>
+          )}
         </div>
 
         <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>

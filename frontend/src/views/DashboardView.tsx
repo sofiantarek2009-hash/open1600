@@ -202,7 +202,13 @@ export function DashboardView({
               </span>
               {honest?.ready && (
                 <span className="pill pill-blue" style={{ textTransform: "capitalize" }}>
-                  {honest.confidence} confidence · {honest.sample_size} Qs solved
+                  3PL IRT · {honest.confidence} confidence · {honest.sample_size} Qs solved
+                </span>
+              )}
+              {Boolean(honest?.last_delta_pts) && (
+                <span className={`pill tabular ${(honest?.last_delta_pts ?? 0) > 0 ? "pill-easy" : "pill-hard"}`}>
+                  {(honest?.last_delta_pts ?? 0) > 0 ? "+" : ""}
+                  {honest?.last_delta_pts} last Q
                 </span>
               )}
               {dashboard.include_non_official && <span className="pill pill-non-official">Non-Official Hard ON</span>}
@@ -217,9 +223,32 @@ export function DashboardView({
                   </span>
                 </h1>
                 <p className="page-subtitle tabular" style={{ marginTop: "4px" }}>
-                  R&amp;W ~<strong>{honest.rw_est}</strong> ({honest.rw_routing}) · Math ~<strong>{honest.math_est}</strong> ({honest.math_routing})
+                  R&amp;W ~<strong>{honest.rw_est}</strong>
+                  {honest.rw_sem ? ` (±${honest.rw_sem})` : ""}{" "}
+                  ({honest.rw_tested && honest.rw_hard_m2_prob !== undefined
+                    ? `${Math.round(honest.rw_hard_m2_prob * 100)}% Hard M2`
+                    : honest.rw_routing}
+                  ) · Math ~<strong>{honest.math_est}</strong>
+                  {honest.math_sem ? ` (±${honest.math_sem})` : ""}{" "}
+                  ({honest.math_tested && honest.math_hard_m2_prob !== undefined
+                    ? `${Math.round(honest.math_hard_m2_prob * 100)}% Hard M2`
+                    : honest.math_routing}
+                  )
                   {hasBaseline && deltaFromBaseline > 0 ? ` · +${deltaFromBaseline} vs baseline` : ""}
                 </p>
+                {honest.difficulty_breakdown && (
+                  <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", marginTop: "6px", fontSize: "0.75rem" }}>
+                    {(["Easy", "Medium", "Hard"] as const).map((tier) => {
+                      const st = honest.difficulty_breakdown![tier];
+                      if (!st || st.total === 0) return null;
+                      return (
+                        <span key={tier} className={`pill pill-${tier.toLowerCase()} tabular`} style={{ fontSize: "0.72rem" }}>
+                          {tier}: {st.correct}/{st.total} ({Math.round((st.correct / st.total) * 100)}%)
+                        </span>
+                      );
+                    })}
+                  </div>
+                )}
                 <p style={{ margin: "6px 0 0", fontSize: "0.86rem", color: "var(--text-primary)", maxWidth: "68ch", lineHeight: 1.5 }}>
                   <strong>Reality check:</strong> {honest.verdict}
                 </p>

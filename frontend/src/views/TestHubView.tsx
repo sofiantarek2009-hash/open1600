@@ -1,7 +1,7 @@
 import { ArrowRight, Flame, HelpCircle, Play, ShieldAlert, SlidersHorizontal, Timer, Wand2, Zap } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api } from "../api";
-import { getAllQuestions } from "../engine/localEngine";
+import { getAllQuestions, getOfficialCbPracticeTestsStatus } from "../engine/localEngine";
 import type { AppView, ArchetypeDef, DashboardData, Question, SectionId, SessionSummary } from "../types";
 
 interface TestHubViewProps {
@@ -282,6 +282,33 @@ export function TestHubView({
             <p style={{ margin: 0, fontSize: "0.81rem", color: "var(--text-secondary)" }}>
               Full 98-Q Digital SAT (Module 1 routes to Hard or Standard Module 2 + optional 10-min break), Compact 36-Q, or Section-Only Adaptive.
             </p>
+            <div style={{ marginTop: "6px", fontSize: "0.73rem", color: "var(--text-muted)", lineHeight: 1.4 }}>
+              <strong>Exact Exam Division:</strong> Math 35% Alg · 35% Adv · 15% PSDA · 15% Geo · 25% Grid-In | R&amp;W 28% C&amp;S · 26% I&amp;I · 26% SEC · 20% EoI
+            </div>
+            {hasBundledCb && (
+              <label
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "6px",
+                  marginTop: "8px",
+                  padding: "4px 8px",
+                  borderRadius: "var(--radius-sm)",
+                  background: officialCbOnly ? "var(--cb-blue-soft)" : "var(--bg-subtle)",
+                  border: `1px solid ${officialCbOnly ? "var(--brand-primary)" : "var(--border-subtle)"}`,
+                  fontSize: "0.76rem",
+                  fontWeight: 650,
+                  cursor: "pointer",
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={officialCbOnly}
+                  onChange={(e) => void selectSourceMode(e.target.checked ? "cb_only" : "cb_plus_builtin")}
+                />
+                100% Official CB Only ({dashboard.bank_summary.official_cb_imported.toLocaleString()} Qs)
+              </label>
+            )}
           </div>
           <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
             <button
@@ -452,6 +479,134 @@ export function TestHubView({
           </button>
         </div>
       </section>
+
+      {/* Official CB Adaptive Practice Tests 1-8 (Non-Overlapping Official CB Forms) */}
+      {hasBundledCb && (
+        <section className="card" style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: "8px" }}>
+            <div>
+              <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                <span className="pill pill-blue">Official CB Practice Tests 1–8</span>
+                <span className="pill pill-easy">100% Official College Board Questions · Zero Overlap Across Forms</span>
+              </div>
+              <h2 style={{ margin: "6px 0 2px", fontSize: "1.06rem" }}>
+                Full Adaptive Practice Tests (Blueprint-Matched CB Forms 1–8)
+              </h2>
+              <p style={{ margin: 0, fontSize: "0.8rem", color: "var(--text-secondary)", maxWidth: "78ch" }}>
+                Each test draws exclusively from its own dedicated partition of your 2,103 real Official College Board Question Bank items following the exact Digital SAT domain division (Math: 35% Alg, 35% Adv, 15% PSDA, 15% Geo, ~25% Grid-In; R&amp;W: 28% Craft &amp; Structure, 26% Info &amp; Ideas, 26% Standard English, 20% Expression of Ideas) and 3PL IRT adaptive routing. (College Board does not publish a static ID table for active Bluebook Tests 4–10; you can also import downloadable Linear Practice Test PDFs in Question Bank.)
+              </p>
+            </div>
+          </div>
+
+          <div className="grid-4">
+            {getOfficialCbPracticeTestsStatus().map((form) => (
+              <div
+                key={form.formNumber}
+                className="card"
+                style={{
+                  padding: "12px 14px",
+                  background: "var(--bg-subtle)",
+                  borderColor: form.completed ? "var(--success)" : "var(--border-subtle)",
+                  display: "flex",
+                  flexDirection: "column",
+                  justifyContent: "space-between",
+                  gap: "10px",
+                }}
+              >
+                <div>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "6px" }}>
+                    <strong style={{ fontSize: "0.94rem" }}>{form.title}</strong>
+                    {form.completed && form.latestScore ? (
+                      <span className="pill pill-easy tabular">{form.latestScore}</span>
+                    ) : form.inProgressSessionId ? (
+                      <span className="pill pill-medium">In Progress</span>
+                    ) : (
+                      <span className="pill tabular">{form.cbPoolSize} CB Qs</span>
+                    )}
+                  </div>
+                  <div style={{ fontSize: "0.74rem", color: "var(--text-secondary)", marginTop: "3px" }}>
+                    {form.completed && form.latestRw && form.latestMath
+                      ? `Last: R&W ${form.latestRw} | Math ${form.latestMath}`
+                      : `Pool: ${form.rwCount} R&W · ${form.mathCount} Math (Disjoint CB)`}
+                  </div>
+                </div>
+
+                <div style={{ display: "flex", flexDirection: "column", gap: "5px" }}>
+                  {form.inProgressSessionId ? (
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      onClick={() => onResumeSession(form.inProgressSessionId!)}
+                    >
+                      Resume Test #{form.formNumber} <Play size={12} />
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      onClick={() =>
+                        onStartDrill({
+                          mode: "adaptive_mock",
+                          mock_scale: "full",
+                          adaptive_scope: "full",
+                          practice_form: form.formNumber,
+                          official_cb_only: true,
+                          sources: ["college_board_qb", "college_board_linear"],
+                          exclude_bluebook: false,
+                          time_pressure: timePressure,
+                          title: `Official CB Adaptive Practice Test #${form.formNumber} (98 Qs)`,
+                        })
+                      }
+                    >
+                      Full Test (98 Qs) <Play size={12} />
+                    </button>
+                  )}
+                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "5px" }}>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() =>
+                        onStartDrill({
+                          mode: "adaptive_mock",
+                          mock_scale: "full",
+                          adaptive_scope: "rw",
+                          practice_form: form.formNumber,
+                          official_cb_only: true,
+                          sources: ["college_board_qb", "college_board_linear"],
+                          exclude_bluebook: false,
+                          time_pressure: timePressure,
+                          title: `Official CB Test #${form.formNumber} · R&W (54 Qs)`,
+                        })
+                      }
+                    >
+                      R&amp;W Only
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() =>
+                        onStartDrill({
+                          mode: "adaptive_mock",
+                          mock_scale: "full",
+                          adaptive_scope: "math",
+                          practice_form: form.formNumber,
+                          official_cb_only: true,
+                          sources: ["college_board_qb", "college_board_linear"],
+                          exclude_bluebook: false,
+                          time_pressure: timePressure,
+                          title: `Official CB Test #${form.formNumber} · Math (44 Qs)`,
+                        })
+                      }
+                    >
+                      Math Only
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* Custom Drill & 46-Archetype Builder */}
       <section className="card" style={{ display: "flex", flexDirection: "column", gap: "16px" }}>

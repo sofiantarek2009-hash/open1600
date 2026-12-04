@@ -397,18 +397,50 @@ export function App() {
           </div>
 
           <div className="sidebar-footer">
-            <div className="score-pill" title="Live predicted SAT score vs Target">
+            <div
+              className="score-pill"
+              title={
+                dashboard.honest_projection?.ready
+                  ? `3PL IRT Estimate · Range ${dashboard.honest_projection.score_low}–${dashboard.honest_projection.score_high}`
+                  : "Live predicted SAT score vs Target"
+              }
+            >
               <span style={{ color: "var(--text-secondary)", fontSize: "0.78rem" }}>
                 Predicted{dashboard.honest_projection?.ready ? ` (${dashboard.honest_projection.sample_size} Qs)` : ""}
               </span>
-              <span>
+              <span style={{ display: "inline-flex", alignItems: "center", gap: "5px" }}>
                 <strong style={{ color: "var(--brand-primary)" }}>{dashboard.scores.total_score || "--"}</strong>
-                <span style={{ color: "var(--text-muted)" }}> / {dashboard.target_score}</span>
+                {Boolean(dashboard.honest_projection?.last_delta_pts) && (
+                  <span
+                    className={`pill tabular ${
+                      (dashboard.honest_projection?.last_delta_pts ?? 0) > 0 ? "pill-easy" : "pill-hard"
+                    }`}
+                    style={{ fontSize: "0.68rem", padding: "1px 5px" }}
+                  >
+                    {(dashboard.honest_projection?.last_delta_pts ?? 0) > 0 ? "+" : ""}
+                    {dashboard.honest_projection?.last_delta_pts}
+                  </span>
+                )}
+                <span style={{ color: "var(--text-muted)" }}>/ {dashboard.target_score}</span>
               </span>
             </div>
-            <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.75rem", color: "var(--text-muted)", padding: "0 4px" }}>
-              <span className="tabular">R&amp;W {dashboard.scores.rw_score || "--"}</span>
-              <span className="tabular">Math {dashboard.scores.math_score || "--"}</span>
+            <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.73rem", color: "var(--text-muted)", padding: "0 4px" }}>
+              <span className="tabular">
+                R&amp;W {dashboard.scores.rw_score || "--"}
+                {dashboard.honest_projection?.rw_tested && dashboard.honest_projection.rw_sem
+                  ? ` (±${dashboard.honest_projection.rw_sem})`
+                  : dashboard.honest_projection?.ready && !dashboard.honest_projection.rw_tested
+                  ? " (est)"
+                  : ""}
+              </span>
+              <span className="tabular">
+                Math {dashboard.scores.math_score || "--"}
+                {dashboard.honest_projection?.math_tested && dashboard.honest_projection.math_sem
+                  ? ` (±${dashboard.honest_projection.math_sem})`
+                  : dashboard.honest_projection?.ready && !dashboard.honest_projection.math_tested
+                  ? " (est)"
+                  : ""}
+              </span>
             </div>
             {dashboard.include_non_official && (
               <span className="pill pill-non-official" style={{ justifyContent: "center" }}>
@@ -476,6 +508,7 @@ export function App() {
           {view === "runner" && activeSession && (
             <ExamRunnerView
               session={activeSession}
+              dashboard={dashboard}
               archetypes={archetypes}
               desmosTricks={curriculum.desmos_tricks}
               domains={dashboard.domains}
