@@ -93,7 +93,7 @@ export function extractTrapsFromRationale(rationale: string, correctAnswer: stri
   while ((m = rx.exec(rationale)) !== null) {
     const lbl = m[1].toUpperCase();
     if (lbl === correctAnswer.toUpperCase()) continue;
-    const sentence = `Choice ${lbl} ${m[0].slice(m[0].indexOf(lbl) + 1).trim()}`.replace(/\s+/g, " ").trim();
+    const sentence = m[0].replace(/\s+/g, " ").trim();
     if (sentence.length > 15) {
       traps[lbl] = sentence;
     }

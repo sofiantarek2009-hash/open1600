@@ -952,6 +952,8 @@ dialog[open]:where(:not([data-closing])) {
 
 .choice-btn {
   flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
   display: flex;
   align-items: flex-start;
   gap: 11px;

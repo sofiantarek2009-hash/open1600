@@ -68,7 +68,7 @@ export function PdfCropCanvas({ pdfKey, spans, caption }: PdfCropCanvasProps) {
 
         const baseVp = page.getViewport({ scale: 1.0 });
         const xPad = 12;
-        const cropY0 = Math.max(0, sp.y0 - 8);
+        const cropY0 = Math.max(0, sp.y0 - 2);
         const cropY1 = Math.min(baseVp.height, sp.y1 + 10);
         const cropW = Math.max(100, baseVp.width - xPad * 2);
         const cropH = Math.max(24, cropY1 - cropY0);

@@ -305,7 +305,7 @@ export function OfficialFormulaSheet({ compact = false }: OfficialFormulaSheetPr
             The number of degrees of arc in a circle is <strong>360</strong>.
           </li>
           <li>
-            The number of radians of arc in a circle is <MathText text={"$2\\pi$"} />.
+            The number of radians of arc in a circle is <strong>2π</strong>.
           </li>
           <li>
             The sum of the measures in degrees of the angles of a triangle is <strong>180</strong>.
