@@ -141,7 +141,7 @@ export async function parseJsonlFileInBrowser(
     const traps = extractTrapsFromRationale(rationale, correct);
 
     questions.push({
-      id: `cb_${id}`,
+      id: id.trim().toLowerCase(),
       source: "college_board_qb",
       assessment: "SAT",
       section: dom[3],

@@ -99,7 +99,7 @@ export async function hydrateImportedBank(
     // Load bundled private College Board pack if present under /cb_pack/questions.json (zero IndexedDB duplication)
     if (typeof window !== "undefined" && typeof fetch === "function") {
       try {
-        const resp = await fetch("/cb_pack/questions.json?v=4", { cache: "no-cache" });
+        const resp = await fetch("/cb_pack/questions.json?v=5", { cache: "no-cache" });
         if (resp.ok) {
           const ct = resp.headers.get("content-type") || "";
           if (ct.includes("application/json") || ct.includes("text/plain")) {
@@ -134,36 +134,47 @@ export function getUserUploadedQuestionsSync(): Question[] {
 const CB_SOURCE_SET = new Set(["college_board_qb", "college_board_linear"]);
 
 export function canonicalCbId(id: string): string {
-  return String(id || "").replace(/^cb_/i, "").toLowerCase();
+  const s = String(id || "").trim().toLowerCase();
+  const m = /^(?:(?:cb|qb)[_-]+)+([0-9a-f]{6,12})$/i.exec(s);
+  if (m) return m[1].toLowerCase();
+  return s.replace(/^(?:cb|qb)[_-]+/i, "").replace(/^[_-]+/, "");
 }
 
 export function getBundledCbIdSet(): Set<string> {
   return new Set(bundledCbQuestions.map((q) => canonicalCbId(q.id)));
 }
 
+export function isShadowedOrCorruptedCbImport(q: Question, bundledIds = getBundledCbIdSet()): boolean {
+  if (!CB_SOURCE_SET.has(q.source)) return false;
+  if (bundledIds.has(canonicalCbId(q.id))) return true;
+  if (q.section === "math" && !q.image_path && (!q.pdf_ref || q.pdf_ref.stem_spans.length === 0)) {
+    return true;
+  }
+  if (/\bAnswer\s+A\.\s*/i.test(q.prompt || "")) return true;
+  return false;
+}
+
 export function getImportedQuestionsSync(): Question[] {
   if (bundledCbQuestions.length === 0) return importedQuestionsCache;
   if (importedQuestionsCache.length === 0) return bundledCbQuestions;
-  // The curated bundled pack is authoritative for Official CB ids (including legacy cb_* IndexedDB imports):
-  // stale browser-parsed copies must never override it.
+  // The curated bundled pack is authoritative for Official CB ids (including legacy cb_* / cb__* IndexedDB imports):
+  // stale browser-parsed copies must never override or duplicate it.
   const bundledIds = getBundledCbIdSet();
   const out: Question[] = [...bundledCbQuestions];
   for (const q of importedQuestionsCache) {
-    if (CB_SOURCE_SET.has(q.source) && bundledIds.has(canonicalCbId(q.id))) continue;
+    if (isShadowedOrCorruptedCbImport(q, bundledIds)) continue;
     out.push(q);
   }
   return out;
 }
 
-/** Drop stale user-imported Official CB copies (including legacy cb_* IDs) that the bundled pack already covers. */
+/** Drop stale or corrupted user-imported Official CB copies (including legacy cb__* IDs). */
 export async function purgeShadowedCbImports(): Promise<number> {
   if (bundledCbQuestions.length === 0 || importedQuestionsCache.length === 0) return 0;
   const bundledIds = getBundledCbIdSet();
-  const stale = importedQuestionsCache.filter((q) => CB_SOURCE_SET.has(q.source) && bundledIds.has(canonicalCbId(q.id)));
+  const stale = importedQuestionsCache.filter((q) => isShadowedOrCorruptedCbImport(q, bundledIds));
   if (stale.length === 0) return 0;
-  importedQuestionsCache = importedQuestionsCache.filter(
-    (q) => !(CB_SOURCE_SET.has(q.source) && bundledIds.has(canonicalCbId(q.id)))
-  );
+  importedQuestionsCache = importedQuestionsCache.filter((q) => !isShadowedOrCorruptedCbImport(q, bundledIds));
   if (hasIndexedDb()) {
     try {
       const db = await openDb();

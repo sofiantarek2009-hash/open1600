@@ -39,6 +39,7 @@ import {
   getImportedQuestionsSync,
   getUserUploadedQuestionsSync,
   hydrateImportedBank,
+  isShadowedOrCorruptedCbImport,
   purgeShadowedCbImports,
   upsertImportedQuestionsBatch,
 } from "./importedBankStore";
@@ -317,6 +318,16 @@ function migrateLegacyCbIdsInState(state: PersistedState, bundledIds: Set<string
     }
   }
 
+  if (state.custom_questions.length > 0) {
+    const filteredCustom = state.custom_questions.filter(
+      (q) => !isShadowedOrCorruptedCbImport(q, bundledIds)
+    );
+    if (filteredCustom.length !== state.custom_questions.length) {
+      state.custom_questions = filteredCustom;
+      changed = true;
+    }
+  }
+
   return changed;
 }
 
@@ -481,9 +492,13 @@ function sm2Next(ease: number, ivlHours: number, reps: number, quality: number):
 
 export function getAllQuestions(state = loadState()): Question[] {
   const byId = new Map<string, Question>();
+  const bundledIds = getBundledCbIdSet();
   for (const q of SEED.builtin_questions) byId.set(q.id, q);
   for (const q of SEED.community_hard_questions) byId.set(q.id, q);
-  for (const q of state.custom_questions) byId.set(q.id, q);
+  for (const q of state.custom_questions) {
+    if (isShadowedOrCorruptedCbImport(q, bundledIds)) continue;
+    byId.set(q.id, q);
+  }
   for (const q of getImportedQuestionsSync()) byId.set(q.id, q);
 
   return Array.from(byId.values()).map((raw) => {

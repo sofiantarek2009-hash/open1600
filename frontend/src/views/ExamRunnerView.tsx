@@ -616,7 +616,7 @@ export function ExamRunnerView({
       (showPdfCrop && hasPdfStem && q.pdf_ref?.has_vector_math)
   );
   const choicesInImage = Boolean(
-    q.image_path && q.choices.length === 4 && q.choices.every((c) => !c.text.trim())
+    q.section === "math" && q.image_path && q.choices.length === 4
   );
   const isWrongPoolRetry = Boolean(session.config?.wrong_pool_retry_ids?.includes(q.id));
   const repeatInfo = session.config?.repeated_meta?.[q.id];
