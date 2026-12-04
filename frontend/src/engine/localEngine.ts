@@ -350,8 +350,8 @@ export async function hydrateImportedBankLocal(): Promise<void> {
   if (migrateLegacyCbIdsInState(state, bundledIds)) {
     saveState(state);
   }
-  const cachedUser = getUserUploadedQuestionsSync();
   await purgeShadowedCbImports();
+  const cachedUser = getUserUploadedQuestionsSync();
   if (cachedUser.length > 0) {
     const updated = cachedUser
       .map((q) => reclassifyQuestionTopic(q, archs))
