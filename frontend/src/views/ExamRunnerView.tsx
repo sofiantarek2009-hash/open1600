@@ -991,8 +991,14 @@ export function ExamRunnerView({
                   Repeated · Seen {repeatInfo.seen_count}×
                 </span>
               )}
+              {(q.source === "college_board_qb" || q.source === "college_board_linear") && (
+                <span className="pill pill-blue">Official CB</span>
+              )}
               {q.is_non_official && <span className="pill pill-non-official">Non-Official</span>}
               {q.is_bluebook_active && <span className="pill">Bluebook Item</span>}
+              <span className="muted" style={{ fontSize: "0.72rem", opacity: 0.55 }}>
+                ID: {q.id}
+              </span>
             </div>
 
             <div style={{ display: "flex", gap: "6px" }}>
