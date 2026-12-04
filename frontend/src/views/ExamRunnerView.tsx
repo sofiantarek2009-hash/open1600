@@ -154,6 +154,7 @@ export function ExamRunnerView({
   const [requeuedIds, setRequeuedIds] = useState<Record<string, boolean>>({});
   const [highlightsByQ, setHighlightsByQ] = useState<Record<string, string[]>>({});
   const [showPdfCrop, setShowPdfCrop] = useState(false);
+  const [showRwTextFallback, setShowRwTextFallback] = useState(false);
   const [showSelfGradeSolution, setShowSelfGradeSolution] = useState(false);
   const [notesDraft, setNotesDraft] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -230,6 +231,7 @@ export function ExamRunnerView({
           (q.pdf_ref && q.pdf_ref.stem_spans.length > 0 && (q.pdf_ref.has_vector_math || q.has_visual))
       )
     );
+    setShowRwTextFallback(false);
     setCustomDesmosExprs(null);
     setShowSelfGradeSolution(false);
     setNotesDraft(q.user_notes || "");
@@ -339,6 +341,9 @@ export function ExamRunnerView({
           },
         };
         onSessionUpdate({ ...session, attempts: updatedAttempts });
+        if (ans.trim() || typeof selfGradedCorrect === "boolean") {
+          onComplete();
+        }
 
         if (isPractice && res.correct_answer !== undefined) {
           const isOk = Boolean(res.is_correct);
@@ -361,8 +366,7 @@ export function ExamRunnerView({
             onNotify("Got it right — removed from your active Wrong Pool!");
           }
 
-          if (ans.trim()) {
-            onComplete();
+          if (ans.trim() || typeof selfGradedCorrect === "boolean") {
             if (isOk) {
               setStreak((s) => s + 1);
             } else {
@@ -606,8 +610,11 @@ export function ExamRunnerView({
   const isSplitDesmosActive = showDesmos && desmosLayout === "split";
   const hasPdfStem = Boolean(q.pdf_ref && q.pdf_ref.stem_spans.length > 0);
   const hideRedundantPromptText = Boolean(
-    showPdfCrop &&
-      ((hasPdfStem && q.pdf_ref?.has_vector_math) || (q.section === "math" && q.has_visual && Boolean(q.image_path)))
+    (q.section === "math" && Boolean(q.image_path)) ||
+      (showPdfCrop && hasPdfStem && q.pdf_ref?.has_vector_math)
+  );
+  const choicesInImage = Boolean(
+    q.image_path && q.choices.length === 4 && q.choices.every((c) => !c.text.trim())
   );
   const isWrongPoolRetry = Boolean(session.config?.wrong_pool_retry_ids?.includes(q.id));
   const repeatInfo = session.config?.repeated_meta?.[q.id];
@@ -769,6 +776,28 @@ export function ExamRunnerView({
               <option value="unseen">Unseen Only</option>
             </select>
 
+            <label
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "6px",
+                padding: "5px 10px",
+                borderRadius: "var(--radius-sm)",
+                background: filterPool === "cb_only" ? "var(--cb-blue-soft)" : "var(--bg-subtle)",
+                border: `1px solid ${filterPool === "cb_only" ? "var(--brand-primary)" : "var(--border-subtle)"}`,
+                fontSize: "0.8rem",
+                fontWeight: 650,
+                cursor: "pointer",
+              }}
+            >
+              <input
+                type="checkbox"
+                checked={filterPool === "cb_only"}
+                onChange={(e) => setFilterPool(e.target.checked ? "cb_only" : "smart")}
+              />
+              Strictly Official CB Only
+            </label>
+
             <button
               type="button"
               className="btn btn-primary btn-sm"
@@ -802,6 +831,9 @@ export function ExamRunnerView({
                   only_missed: filterPool === "wrong",
                   only_unseen: filterPool === "unseen",
                   official_cb_only: filterPool === "cb_only",
+                  ...(filterPool === "cb_only"
+                    ? { sources: ["college_board_qb", "college_board_linear"], exclude_bluebook: false }
+                    : {}),
                   ...(filterPool === "all_non_official" ? { include_non_official: true } : {}),
                 });
                 setShowFilters(false);
@@ -947,20 +979,42 @@ export function ExamRunnerView({
               <span style={{ fontSize: "0.75rem", fontWeight: 700, color: "var(--text-secondary)", textTransform: "uppercase", letterSpacing: "0.04em" }}>
                 Passage
               </span>
-              {Boolean(q.passage) && (
-                <div style={{ display: "flex", gap: "6px" }}>
-                  <button type="button" className="btn btn-sm" onClick={highlightSelection}>
-                    <Highlighter size={13} /> Highlight Selection
+              <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
+                {q.section === "reading_writing" && q.image_path && q.passage && (
+                  <button type="button" className="btn btn-sm" onClick={() => setShowRwTextFallback((v) => !v)}>
+                    {showRwTextFallback ? "Show Original Figure" : "Show Selectable Text"}
                   </button>
-                  {currentHighlights.length > 0 && (
-                    <button type="button" className="btn btn-sm" onClick={clearHighlights}>
-                      <Eraser size={13} /> Clear ({currentHighlights.length})
+                )}
+                {Boolean(q.passage) && (!q.image_path || showRwTextFallback) && (
+                  <>
+                    <button type="button" className="btn btn-sm" onClick={highlightSelection}>
+                      <Highlighter size={13} /> Highlight Selection
                     </button>
-                  )}
-                </div>
-              )}
+                    {currentHighlights.length > 0 && (
+                      <button type="button" className="btn btn-sm" onClick={clearHighlights}>
+                        <Eraser size={13} /> Clear ({currentHighlights.length})
+                      </button>
+                    )}
+                  </>
+                )}
+              </div>
             </div>
-            {q.passage ? (
+            {q.section === "reading_writing" && q.image_path && !showRwTextFallback ? (
+              <div
+                style={{
+                  background: "#ffffff",
+                  padding: "12px",
+                  borderRadius: "8px",
+                  border: "1px solid var(--border-subtle)",
+                }}
+              >
+                <img
+                  src={resolveMediaSrc(q.image_path)}
+                  alt={`Passage and figure for question ${q.id}`}
+                  style={{ maxWidth: "100%", display: "block" }}
+                />
+              </div>
+            ) : q.passage ? (
               <MathText text={q.passage} highlights={currentHighlights} />
             ) : (
               <p style={{ color: "var(--text-secondary)" }}>Read the question stem on the right.</p>
@@ -996,9 +1050,6 @@ export function ExamRunnerView({
               )}
               {q.is_non_official && <span className="pill pill-non-official">Non-Official</span>}
               {q.is_bluebook_active && <span className="pill">Bluebook Item</span>}
-              <span className="muted" style={{ fontSize: "0.72rem", opacity: 0.55 }}>
-                ID: {q.id}
-              </span>
             </div>
 
             <div style={{ display: "flex", gap: "6px" }}>
@@ -1036,24 +1087,20 @@ export function ExamRunnerView({
             </div>
           )}
 
-          {q.image_path && (
-            <div>
-              {q.has_visual && showPdfCrop ? (
-                <div>
-                  <img
-                    src={resolveMediaSrc(q.image_path)}
-                    alt={`Figure for question ${q.id}`}
-                    style={{ maxWidth: "100%", borderRadius: "8px", border: "1px solid var(--border-subtle)" }}
-                  />
-                  <button type="button" className="btn btn-sm" style={{ marginTop: "6px" }} onClick={() => setShowPdfCrop(false)}>
-                    Switch to Clean Text
-                  </button>
-                </div>
-              ) : (
-                <button type="button" className="btn btn-sm" onClick={() => setShowPdfCrop(true)}>
-                  Show Original PDF Diagram
-                </button>
-              )}
+          {q.image_path && !(hasSplitPassage && q.section === "reading_writing") && (
+            <div
+              style={{
+                background: "#ffffff",
+                padding: "12px",
+                borderRadius: "8px",
+                border: "1px solid var(--border-subtle)",
+              }}
+            >
+              <img
+                src={resolveMediaSrc(q.image_path)}
+                alt={`Official College Board figure and question ${q.id}`}
+                style={{ maxWidth: "100%", display: "block" }}
+              />
             </div>
           )}
 
@@ -1064,45 +1111,90 @@ export function ExamRunnerView({
           )}
 
           {q.question_type === "mcq" ? (
-            <div>
-              {q.choices.map((ch) => {
-                const isSelected = draftAnswer === ch.label;
-                const isElim = eliminated.includes(ch.label);
-                let stateCls = "";
-                if (currentFeedback) {
-                  if (ch.label === currentFeedback.correct_answer) stateCls = "correct";
-                  else if (isSelected && !currentFeedback.is_correct) stateCls = "incorrect";
-                } else if (isSelected) {
-                  stateCls = "selected";
-                }
-                return (
-                  <div className="choice-row" key={ch.label}>
-                    <button
-                      type="button"
-                      className={`choice-btn ${stateCls} ${isElim ? "eliminated" : ""}`}
-                      disabled={isCompleted}
-                      onClick={() => selectChoice(ch.label)}
-                    >
-                      <span className="choice-letter">{ch.label}</span>
-                      <span style={{ flex: 1 }}>
-                        <MathText text={ch.text} />
-                      </span>
-                    </button>
-                    {!isCompleted && (
+            choicesInImage ? (
+              <div>
+                <div style={{ fontSize: "0.82rem", color: "var(--text-secondary)", marginBottom: "8px" }}>
+                  Select your answer matching options A–D shown above:
+                </div>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: "8px" }}>
+                  {q.choices.map((ch) => {
+                    const isSelected = draftAnswer === ch.label;
+                    const isElim = eliminated.includes(ch.label);
+                    let stateCls = "";
+                    if (currentFeedback) {
+                      if (ch.label === currentFeedback.correct_answer) stateCls = "correct";
+                      else if (isSelected && !currentFeedback.is_correct) stateCls = "incorrect";
+                    } else if (isSelected) {
+                      stateCls = "selected";
+                    }
+                    return (
+                      <div key={ch.label} style={{ display: "flex", alignItems: "stretch", gap: "4px" }}>
+                        <button
+                          type="button"
+                          className={`choice-btn ${stateCls} ${isElim ? "eliminated" : ""}`}
+                          disabled={isCompleted}
+                          onClick={() => selectChoice(ch.label)}
+                          style={{ flex: 1, justifyContent: "center", padding: "10px 8px" }}
+                        >
+                          <span className="choice-letter">{ch.label}</span>
+                        </button>
+                        {!isCompleted && (
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            title={`Eliminate choice ${ch.label}`}
+                            onClick={() => toggleEliminate(ch.label)}
+                            style={{ padding: "0 7px" }}
+                          >
+                            <XCircle size={14} color={isElim ? "var(--danger)" : "var(--text-muted)"} />
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : (
+              <div>
+                {q.choices.map((ch) => {
+                  const isSelected = draftAnswer === ch.label;
+                  const isElim = eliminated.includes(ch.label);
+                  let stateCls = "";
+                  if (currentFeedback) {
+                    if (ch.label === currentFeedback.correct_answer) stateCls = "correct";
+                    else if (isSelected && !currentFeedback.is_correct) stateCls = "incorrect";
+                  } else if (isSelected) {
+                    stateCls = "selected";
+                  }
+                  return (
+                    <div className="choice-row" key={ch.label}>
                       <button
                         type="button"
-                        className="btn btn-sm"
-                        title={`Eliminate choice ${ch.label}`}
-                        onClick={() => toggleEliminate(ch.label)}
-                        style={{ padding: "0 10px" }}
+                        className={`choice-btn ${stateCls} ${isElim ? "eliminated" : ""}`}
+                        disabled={isCompleted}
+                        onClick={() => selectChoice(ch.label)}
                       >
-                        <XCircle size={15} color={isElim ? "var(--danger)" : "var(--text-muted)"} />
+                        <span className="choice-letter">{ch.label}</span>
+                        <span style={{ flex: 1 }}>
+                          <MathText text={ch.text} />
+                        </span>
                       </button>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
+                      {!isCompleted && (
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          title={`Eliminate choice ${ch.label}`}
+                          onClick={() => toggleEliminate(ch.label)}
+                          style={{ padding: "0 10px" }}
+                        >
+                          <XCircle size={15} color={isElim ? "var(--danger)" : "var(--text-muted)"} />
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )
           ) : (
             <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
               <label style={{ fontSize: "0.86rem", fontWeight: 650 }}>
@@ -1217,8 +1309,13 @@ export function ExamRunnerView({
             </div>
           </div>
 
-          <div style={{ fontSize: "0.74rem", color: "var(--text-muted)" }}>
-            Shortcuts: <code>A–D</code> pick • <code>Enter</code> check • <code>←/→</code> move • <code>F</code> flag • <code>D</code> Desmos • <code>R</code> Ref Sheet
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px", fontSize: "0.74rem", color: "var(--text-muted)" }}>
+            <span>
+              Shortcuts: <code>A–D</code> pick • <code>Enter</code> check • <code>←/→</code> move • <code>F</code> flag • <code>D</code> Desmos • <code>R</code> Ref Sheet
+            </span>
+            <span style={{ opacity: 0.72, fontFamily: "JetBrains Mono, monospace" }}>
+              {q.source === "college_board_qb" || q.source === "college_board_linear" ? "CB ID:" : "ID:"} {q.id}
+            </span>
           </div>
 
           {/* Ask AI & Generate Similar Verified Variant */}

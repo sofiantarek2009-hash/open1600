@@ -397,16 +397,18 @@ export function App() {
           </div>
 
           <div className="sidebar-footer">
-            <div className="score-pill" title="Projected SAT score vs Target">
-              <span style={{ color: "var(--text-secondary)", fontSize: "0.78rem" }}>Projected</span>
+            <div className="score-pill" title="Live predicted SAT score vs Target">
+              <span style={{ color: "var(--text-secondary)", fontSize: "0.78rem" }}>
+                Predicted{dashboard.honest_projection?.ready ? ` (${dashboard.honest_projection.sample_size} Qs)` : ""}
+              </span>
               <span>
                 <strong style={{ color: "var(--brand-primary)" }}>{dashboard.scores.total_score || "--"}</strong>
                 <span style={{ color: "var(--text-muted)" }}> / {dashboard.target_score}</span>
               </span>
             </div>
             <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.75rem", color: "var(--text-muted)", padding: "0 4px" }}>
-              <span className="tabular">R&amp;W {dashboard.scores.rw_score}</span>
-              <span className="tabular">Math {dashboard.scores.math_score}</span>
+              <span className="tabular">R&amp;W {dashboard.scores.rw_score || "--"}</span>
+              <span className="tabular">Math {dashboard.scores.math_score || "--"}</span>
             </div>
             {dashboard.include_non_official && (
               <span className="pill pill-non-official" style={{ justifyContent: "center" }}>

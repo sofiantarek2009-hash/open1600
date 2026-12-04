@@ -38,9 +38,10 @@ export function TestHubView({
   const [limit, setLimit] = useState(15);
   const [excludeBluebook, setExcludeBluebook] = useState(dashboard.exclude_bluebook);
   const [archSearch, setArchSearch] = useState("");
-  const [officialCbOnly, setOfficialCbOnly] = useState(false);
+  const hasBundledCb = dashboard.bank_summary.official_cb_imported > 0;
+  const [officialCbOnly, setOfficialCbOnly] = useState(hasBundledCb && !dashboard.include_non_official);
   const [sourceMode, setSourceMode] = useState<"cb_only" | "cb_plus_builtin" | "all_plus_non_official">(
-    dashboard.include_non_official ? "all_plus_non_official" : "cb_plus_builtin"
+    dashboard.include_non_official ? "all_plus_non_official" : hasBundledCb ? "cb_only" : "cb_plus_builtin"
   );
   const [togglingNonOfficial, setTogglingNonOfficial] = useState(false);
   const [sessions, setSessions] = useState<SessionSummary[]>(dashboard.recent_sessions);
@@ -48,13 +49,15 @@ export function TestHubView({
   useEffect(() => {
     setSessions(dashboard.recent_sessions);
     setExcludeBluebook(dashboard.exclude_bluebook);
-    setSourceMode((prev) =>
-      prev === "cb_only" && !dashboard.include_non_official
-        ? "cb_only"
-        : dashboard.include_non_official
-          ? "all_plus_non_official"
-          : "cb_plus_builtin"
-    );
+    setSourceMode((prev) => {
+      const next = dashboard.include_non_official
+        ? "all_plus_non_official"
+        : prev === "cb_only"
+          ? "cb_only"
+          : "cb_plus_builtin";
+      setOfficialCbOnly(next === "cb_only");
+      return next;
+    });
   }, [dashboard.recent_sessions, dashboard.exclude_bluebook, dashboard.include_non_official]);
 
   const visibleDomains = dashboard.domains.filter((d) => !section || d.section === section);
@@ -479,7 +482,7 @@ export function TestHubView({
         <div className="grid-3">
           <div>
             <label style={{ fontSize: "0.82rem", fontWeight: 650, display: "block", marginBottom: "6px" }}>Section</label>
-            <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
+            <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", alignItems: "center" }}>
               {(
                 [
                   ["", "Both"],
@@ -500,6 +503,29 @@ export function TestHubView({
                   {lbl}
                 </button>
               ))}
+              {hasBundledCb && (
+                <label
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "5px",
+                    padding: "4px 8px",
+                    borderRadius: "var(--radius-sm)",
+                    background: officialCbOnly ? "var(--cb-blue-soft)" : "var(--bg-subtle)",
+                    border: `1px solid ${officialCbOnly ? "var(--brand-primary)" : "var(--border-subtle)"}`,
+                    fontSize: "0.76rem",
+                    fontWeight: 650,
+                    cursor: "pointer",
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={officialCbOnly}
+                    onChange={(e) => void selectSourceMode(e.target.checked ? "cb_only" : "cb_plus_builtin")}
+                  />
+                  Strictly Official CB Only
+                </label>
+              )}
             </div>
           </div>
 

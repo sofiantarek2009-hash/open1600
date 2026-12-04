@@ -149,3 +149,47 @@ def test_linear_practice_test_flags_bluebook_active(tmp_path, monkeypatch):
         assert any("Bluebook" in w for w in rep["warnings"])
         row = conn.execute("SELECT * FROM questions").fetchone()
         assert row["is_bluebook_active"] == 1
+
+
+def test_normalize_difficulty_ignores_difficulty_column_header():
+    from backend.taxonomy import normalize_difficulty
+
+    assert normalize_difficulty("Assessment Test Domain Skill Difficulty SAT Math Algebra Easy") == "Easy"
+    assert normalize_difficulty("Assessment Test Domain Skill Difficulty SAT Math Algebra Medium") == "Medium"
+    assert normalize_difficulty("Assessment Test Domain Skill Difficulty SAT Math Algebra Hard") == "Hard"
+
+
+def test_qb_pdf_does_not_split_lowercase_rationale_inside_choice(tmp_path, monkeypatch):
+    db_path = tmp_path / "test_rat.db"
+    media_dir = tmp_path / "media_rat"
+    monkeypatch.setenv("SAT1600_DB_PATH", str(db_path))
+    monkeypatch.setenv("SAT1600_MEDIA_DIR", str(media_dir))
+    init_db(db_path, seed=False)
+
+    pdf_path = tmp_path / "cb_lowercase_rationale.pdf"
+    doc = pymupdf.open()
+    p = doc.new_page(width=612, height=792)
+    p.insert_text((50, 50), "Question ID 35b46381", fontsize=11)
+    p.insert_text((50, 70), "Assessment Test Domain Skill Difficulty", fontsize=9)
+    p.insert_text((50, 88), "SAT Reading and Writing Information and Ideas Central Ideas and Details Hard", fontsize=9)
+    p.insert_text((50, 118), "Question", fontsize=10)
+    p.insert_text((50, 138), "Which choice best states the main idea of the text?", fontsize=10.5)
+    p.insert_text((50, 162), "A. First choice.", fontsize=10)
+    p.insert_text((50, 180), "B. Second choice saying that the", fontsize=10)
+    p.insert_text((50, 196), "rationale for theoretical consideration is no longer valid.", fontsize=10)
+    p.insert_text((50, 214), "C. Third choice.", fontsize=10)
+    p.insert_text((50, 232), "D. Fourth choice.", fontsize=10)
+    p.insert_text((50, 260), "ID: 35b46381 Answer", fontsize=10.5)
+    p.insert_text((50, 278), "Correct Answer: B", fontsize=10.5)
+    p.insert_text((50, 298), "Rationale", fontsize=10.5)
+    p.insert_text((50, 316), "Choice B is the best answer.", fontsize=10)
+    doc.save(str(pdf_path))
+    doc.close()
+
+    with get_conn(db_path) as conn:
+        ingest_pdf_file(pdf_path, conn, media_dir=media_dir)
+        q = row_to_question(conn.execute("SELECT * FROM questions WHERE id = '35b46381'").fetchone())
+        assert len(q["choices"]) == 4
+        assert [c["label"] for c in q["choices"]] == ["A", "B", "C", "D"]
+        assert "rationale for theoretical consideration" in q["choices"][1]["text"]
+        assert "Correct Answer" not in q["rationale"]

@@ -263,6 +263,9 @@ export function MistakeClinicView({
                     </span>
                   )}
                   <span className={`pill pill-${c.question.difficulty.toLowerCase()}`}>{c.question.difficulty}</span>
+                  {(c.question.source === "college_board_qb" || c.question.source === "college_board_linear") && (
+                    <span className="pill pill-blue">Official CB</span>
+                  )}
                   {c.question.is_non_official && <span className="pill pill-non-official">Non-Official</span>}
                   {c.resolved ? (
                     <span className="pill pill-easy">Cleared</span>
@@ -308,14 +311,24 @@ export function MistakeClinicView({
               )}
 
               {c.question.image_path && c.question.has_visual && (
-                <img
-                  src={resolveMediaSrc(c.question.image_path)}
-                  alt={`Visual for ${c.question.id}`}
-                  style={{ maxWidth: "520px", width: "100%", borderRadius: "8px", border: "1px solid var(--border-subtle)" }}
-                />
+                <div
+                  style={{
+                    background: "#ffffff",
+                    padding: "10px",
+                    borderRadius: "8px",
+                    border: "1px solid var(--border-subtle)",
+                    maxWidth: "560px",
+                  }}
+                >
+                  <img
+                    src={resolveMediaSrc(c.question.image_path)}
+                    alt={`Visual for ${c.question.id}`}
+                    style={{ width: "100%", display: "block" }}
+                  />
+                </div>
               )}
 
-              {(!c.question.pdf_ref?.has_vector_math) && (
+              {!c.question.pdf_ref?.has_vector_math && !(c.question.section === "math" && Boolean(c.question.image_path)) && (
                 <MathText text={c.question.passage ? `${c.question.passage}\n\n${c.question.prompt}` : c.question.prompt} />
               )}
 

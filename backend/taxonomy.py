@@ -264,10 +264,13 @@ def normalize_section(raw: str | None, domain_id: str | None = None) -> str:
 
 def normalize_difficulty(raw: str | None) -> str:
     c = _clean(raw or "")
-    if "hard" in c or "difficult" in c:
+    # Strip the metadata column header word "difficulty" so "difficult" never false-matches it.
+    c_no_hdr = re.sub(r"\bdifficulty\b", " ", c)
+    matches = re.findall(r"\b(easy|medium|hard)\b", c_no_hdr)
+    if matches:
+        return matches[-1].capitalize()
+    if re.search(r"\bdifficult\b", c_no_hdr):
         return "Hard"
-    if "easy" in c:
-        return "Easy"
     return "Medium"
 
 

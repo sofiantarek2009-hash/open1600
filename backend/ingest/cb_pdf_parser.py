@@ -22,7 +22,7 @@ from backend.taxonomy import (
 QUESTION_ID_RE = re.compile(r"(?:Question\s*ID\s*[:#]?\s*)([a-zA-Z0-9_-]{5,16})\b", re.IGNORECASE)
 INLINE_ANSWER_ID_RE = re.compile(r"\bID\s*:\s*([a-zA-Z0-9_-]{5,16})\s+Answer\b", re.IGNORECASE)
 CORRECT_ANSWER_RE = re.compile(r"Correct\s*Answer\s*:\s*(.+)", re.IGNORECASE)
-RATIONALE_MARKER_RE = re.compile(r"^\s*Rationale\b[:\s]*", re.IGNORECASE)
+RATIONALE_MARKER_RE = re.compile(r"^\s*Rationale(?:\s*:|\s*$)")
 QUESTION_DIFFICULTY_RE = re.compile(r"Question\s*Difficulty\s*:\s*(Easy|Medium|Hard)", re.IGNORECASE)
 HEADER_STOP_WORDS = ("assessment", "domain", "skill", "difficulty", "test")
 CHOICE_LINE_RE = re.compile(r"^\s*([A-D])\s*[\.\)]\s*(.*)$")
@@ -115,6 +115,8 @@ def _parse_choices_and_prompt(stem_lines: list[str]) -> tuple[str, str, list[dic
         ln = raw.strip()
         if not ln:
             continue
+        if current_choice is None and re.fullmatch(r"Answer", ln, re.IGNORECASE):
+            continue
         m = CHOICE_LINE_RE.match(ln)
         if m:
             lbl = m.group(1).upper()
@@ -137,7 +139,17 @@ def _parse_choices_and_prompt(stem_lines: list[str]) -> tuple[str, str, list[dic
         if lbl in choices
     ]
 
-    full_body = "\n".join(body_lines).strip()
+    # Join wrapped prose lines with spaces, preserving breaks before bullets or Text 1 / Text 2.
+    buf: list[str] = []
+    for ln in body_lines:
+        is_struct = bool(re.match(r"^(?:[•▪◦●\-]\s+|Text\s+[12]\b)", ln))
+        if buf and is_struct:
+            buf.append("\n" + ln)
+        elif buf:
+            buf.append(" " + ln)
+        else:
+            buf.append(ln)
+    full_body = re.sub(r"[ \t]{2,}", " ", "".join(buf)).strip()
     if not full_body:
         full_body = "Refer to the attached original question diagram."
 
@@ -147,17 +159,39 @@ def _parse_choices_and_prompt(stem_lines: list[str]) -> tuple[str, str, list[dic
     q_markers = (
         "Which choice",
         "Based on the text",
+        "Based on the two texts",
         "What is the main",
         "Which finding",
         "Which quotation",
         "The student wants",
+        "As used in the text",
+        "According to the text",
+        "According to the graph",
+        "According to the table",
+        "Which statement",
+        "What does the text",
+        "The text makes which",
+        "The text most strongly",
+        "Which detail",
+        "Which question",
+        "Information in the text",
+        "Taken together",
+        "In the text, what",
+        "Assuming participants",
     )
+    best_idx: int | None = None
     for marker in q_markers:
         idx = full_body.find(marker)
-        if idx > 30:
-            passage = full_body[:idx].strip()
-            prompt = full_body[idx:].strip()
-            break
+        if idx > 30 and (best_idx is None or idx < best_idx):
+            best_idx = idx
+    if best_idx is not None:
+        passage = full_body[:best_idx].strip()
+        prompt = full_body[best_idx:].strip()
+    elif len(full_body) > 140 and full_body.rstrip().endswith("?"):
+        m_last = re.search(r"(?<=[.!”\"])\s+([A-Z][^?.!]{20,}\?)\s*$", full_body)
+        if m_last and m_last.start() > 60:
+            passage = full_body[: m_last.start()].strip()
+            prompt = m_last.group(1).strip()
 
     return passage, prompt, choice_list
 
@@ -194,11 +228,42 @@ def _region_has_visual(page: pymupdf.Page, rect: pymupdf.Rect) -> bool:
     return False
 
 
+def _region_has_real_rw_visual(page: pymupdf.Page, rect: pymupdf.Rect) -> bool:
+    """Detect embedded raster images or real tables/charts in R&W while ignoring bullet dots."""
+    try:
+        for img_info in page.get_images(full=True):
+            xref = img_info[0]
+            for img_rect in page.get_image_rects(xref):
+                if img_rect.intersects(rect) and img_rect.width > 12 and img_rect.height > 12:
+                    return True
+    except Exception:
+        pass
+
+    try:
+        non_bullet_drawings = 0
+        for d in page.get_drawings():
+            d_rect = pymupdf.Rect(d["rect"])
+            if not d_rect.intersects(rect):
+                continue
+            # Ignore small square/circle bullet dots (<= 10x10) and thin horizontal dividers
+            if d_rect.width <= 10.5 and d_rect.height <= 10.5:
+                continue
+            if d_rect.height < 2.5 and d_rect.width > rect.width * 0.45:
+                continue
+            non_bullet_drawings += 1
+        if non_bullet_drawings >= 4:
+            return True
+    except Exception:
+        pass
+    return False
+
+
 def _render_region_png(
     doc: pymupdf.Document,
     page_spans: list[tuple[int, float, float]],
     out_path: Path,
     zoom: float = 2.0,
+    top_pad: float = 10.0,
 ) -> tuple[bool, bool]:
     """
     Render cropped page vertical spans into a single stitched PNG.
@@ -208,13 +273,14 @@ def _render_region_png(
     has_visual = False
     mat = pymupdf.Matrix(zoom, zoom)
 
-    for page_idx, y0, y1 in page_spans:
+    for idx, (page_idx, y0, y1) in enumerate(page_spans):
         if page_idx < 0 or page_idx >= len(doc):
             continue
         page = doc[page_idx]
-        pad = 10.0
-        clip_y0 = max(0.0, y0 - pad)
-        clip_y1 = min(float(page.rect.height), y1 + pad)
+        pad_top = top_pad if idx == 0 else 10.0
+        pad_bot = 8.0
+        clip_y0 = max(0.0, y0 - pad_top)
+        clip_y1 = min(float(page.rect.height), y1 + pad_bot)
         if clip_y1 - clip_y0 < 12.0:
             continue
         rect = pymupdf.Rect(18.0, clip_y0, float(page.rect.width) - 18.0, clip_y1)
@@ -476,7 +542,10 @@ def _parse_question_bank(
         trailing_info = answer_map.get(qid, {})
 
         m_diff = QUESTION_DIFFICULTY_RE.search(ans_text)
-        raw_diff = (m_diff.group(1) if m_diff else "") or trailing_info.get("difficulty", "") or header_text
+        raw_diff = (m_diff.group(1) if m_diff else "") or trailing_info.get("difficulty", "")
+        if not raw_diff:
+            hdr_diffs = re.findall(r"\b(Easy|Medium|Hard)\b", re.sub(r"\bDifficulty\b", " ", header_text, flags=re.I), re.I)
+            raw_diff = hdr_diffs[-1] if hdr_diffs else header_text
         difficulty = normalize_difficulty(raw_diff)
 
         question_type = "mcq" if len(choices) >= 2 else ("spr" if section == "math" else "mcq")
@@ -531,10 +600,45 @@ def _parse_question_bank(
                 correct_answer, accepted_answers = _parse_accepted_answers(raw_ca, question_type)
 
         # Lossless visual crop STRICTLY over content_lines (starting right below metadata header, ending above answer marker!)
+        # For R&W items, crop strictly above "Answer" / "A." so choices A-D are never duplicated in passage images.
         crop_target = content_lines if content_lines else stem_block
+        if section == "reading_writing" and content_lines:
+            rw_stop = len(content_lines)
+            for j, ln in enumerate(content_lines):
+                t = ln.text.strip()
+                if re.fullmatch(r"Answer", t, re.I) or re.match(r"^A\.\s*", t):
+                    rw_stop = j
+                    break
+            if rw_stop > 0:
+                crop_target = content_lines[:rw_stop]
+
         page_spans = _compute_page_spans(crop_target, doc, first_page_y0_override=hdr_bottom if content_lines else None)
+        if ans_block and page_spans:
+            ans_first = ans_block[0]
+            p_last, y0_last, y1_last = page_spans[-1]
+            if p_last == ans_first.page:
+                clamped_y1 = min(y1_last, ans_first.y0 - 4.0)
+                if clamped_y1 > y0_last + 6.0:
+                    page_spans[-1] = (p_last, y0_last, clamped_y1)
+
         q_img_name = f"{qid}_q.png"
-        saved_q, has_visual = _render_region_png(doc, page_spans, media_dir / q_img_name)
+        crop_top_pad = 1.0 if (content_lines and q_marker_idx is not None) else 10.0
+        saved_q, has_visual = _render_region_png(doc, page_spans, media_dir / q_img_name, top_pad=crop_top_pad)
+
+        if section == "reading_writing":
+            rw_real_visual = False
+            for p_idx, y0, y1 in page_spans:
+                if _region_has_real_rw_visual(doc[p_idx], pymupdf.Rect(18, y0, doc[p_idx].rect.width - 18, y1)):
+                    rw_real_visual = True
+                    break
+            rw_mentions_visual = (
+                skill == "Command of Evidence: Quantitative"
+                or "underlined" in f"{passage} {prompt}".lower()
+            )
+            has_visual = bool(rw_real_visual or rw_mentions_visual)
+        else:
+            # Keep every Math CB question visual so vector equations & figures render losslessly.
+            has_visual = True
 
         r_img_name = ""
         rat_lines_obj = [l for l in ans_block] or trailing_info.get("lines", [])
@@ -545,9 +649,9 @@ def _parse_question_bank(
                 if _region_has_visual(doc[p_idx], pymupdf.Rect(18, y0, doc[p_idx].rect.width - 18, y1)):
                     has_rat_visual = True
                     break
-            if has_rat_visual:
+            if section == "math" or has_rat_visual:
                 cand_r = f"{qid}_r.png"
-                saved_r, _ = _render_region_png(doc, r_spans, media_dir / cand_r)
+                saved_r, _ = _render_region_png(doc, r_spans, media_dir / cand_r, top_pad=2.0)
                 if saved_r:
                     r_img_name = cand_r
 

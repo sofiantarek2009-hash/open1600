@@ -33,7 +33,9 @@ import type {
 } from "../types";
 import { extractFirstJsonObject } from "../lib/variantEngine";
 import {
+  canonicalCbId,
   clearImportedQuestions,
+  getBundledCbIdSet,
   getImportedQuestionsSync,
   getUserUploadedQuestionsSync,
   hydrateImportedBank,
@@ -154,7 +156,7 @@ function dateKey(iso = nowIso()): string {
 function defaultState(): PersistedState {
   const domain_bars: Record<string, number> = {};
   for (const d of SEED.domains) {
-    domain_bars[d.id] = d.baseline_bars;
+    domain_bars[d.id] = 0;
   }
   return {
     settings: {
@@ -194,11 +196,25 @@ export function loadState(): PersistedState {
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<PersistedState>;
       const def = defaultState();
+      const loadedSettings = { ...def.settings, ...(parsed.settings || {}) };
+      let loadedBars = { ...def.domain_bars, ...(parsed.domain_bars || {}) };
+      const attempts = parsed.attempts || [];
+      // Clear legacy hardcoded seed baseline bars when user never set a baseline and has 0 attempts
+      if (
+        attempts.length === 0 &&
+        (loadedSettings.baseline_score || 0) === 0 &&
+        loadedBars.info_ideas === 7 &&
+        loadedBars.craft_structure === 7 &&
+        loadedBars.algebra === 2 &&
+        loadedBars.advanced_math === 5
+      ) {
+        loadedBars = { ...def.domain_bars };
+      }
       memoryState = {
         ...def,
         ...parsed,
-        settings: { ...def.settings, ...(parsed.settings || {}) },
-        domain_bars: { ...def.domain_bars, ...(parsed.domain_bars || {}) },
+        settings: loadedSettings,
+        domain_bars: loadedBars,
       };
       return memoryState;
     }
@@ -208,6 +224,91 @@ export function loadState(): PersistedState {
   memoryState = defaultState();
   saveState(memoryState);
   return memoryState;
+}
+
+function migrateLegacyCbIdsInState(state: PersistedState, bundledIds: Set<string>): boolean {
+  if (bundledIds.size === 0) return false;
+  let changed = false;
+  const remap = (id: string): string => {
+    const c = canonicalCbId(id);
+    if (bundledIds.has(c) && id !== c) {
+      changed = true;
+      return c;
+    }
+    return id;
+  };
+
+  if (state.attempts.length > 0) {
+    const dedup = new Map<string, StoredAttempt>();
+    for (const a of state.attempts) {
+      const nextQid = remap(a.question_id);
+      const nextA = nextQid !== a.question_id ? { ...a, question_id: nextQid } : a;
+      dedup.set(`${nextA.session_id}::${nextA.question_id}`, nextA);
+    }
+    if (dedup.size !== state.attempts.length || changed) {
+      state.attempts = Array.from(dedup.values());
+    }
+  }
+
+  for (const oldKey of Object.keys(state.srs_cards)) {
+    const nextKey = remap(oldKey);
+    if (nextKey !== oldKey) {
+      const oldCard = state.srs_cards[oldKey];
+      const existing = state.srs_cards[nextKey];
+      if (!existing) {
+        state.srs_cards[nextKey] = { ...oldCard, question_id: nextKey };
+      } else {
+        state.srs_cards[nextKey] = {
+          ...existing,
+          question_id: nextKey,
+          times_missed: Math.max(existing.times_missed, oldCard.times_missed),
+          resolved: existing.resolved && oldCard.resolved,
+        };
+      }
+      delete state.srs_cards[oldKey];
+      changed = true;
+    }
+  }
+
+  for (const oldKey of Object.keys(state.question_overrides)) {
+    const nextKey = remap(oldKey);
+    if (nextKey !== oldKey) {
+      if (!state.question_overrides[nextKey]) {
+        state.question_overrides[nextKey] = state.question_overrides[oldKey];
+      }
+      delete state.question_overrides[oldKey];
+      changed = true;
+    }
+  }
+
+  for (const s of state.sessions) {
+    if (!s.config) continue;
+    if (Array.isArray(s.config.question_ids)) {
+      s.config.question_ids = s.config.question_ids.map(remap);
+    }
+    if (Array.isArray(s.config.wrong_pool_retry_ids)) {
+      s.config.wrong_pool_retry_ids = s.config.wrong_pool_retry_ids.map(remap);
+    }
+    if (s.config.stages) {
+      for (const stageKey of Object.keys(s.config.stages)) {
+        const arr = s.config.stages[stageKey];
+        if (Array.isArray(arr)) s.config.stages[stageKey] = arr.map(remap);
+      }
+    }
+    if (s.config.repeated_meta) {
+      for (const oldK of Object.keys(s.config.repeated_meta)) {
+        const nk = remap(oldK);
+        if (nk !== oldK) {
+          if (!s.config.repeated_meta[nk]) {
+            s.config.repeated_meta[nk] = s.config.repeated_meta[oldK];
+          }
+          delete s.config.repeated_meta[oldK];
+        }
+      }
+    }
+  }
+
+  return changed;
 }
 
 export async function hydrateImportedBankLocal(): Promise<void> {
@@ -225,6 +326,10 @@ export async function hydrateImportedBankLocal(): Promise<void> {
     },
     (q) => reclassifyQuestionTopic(q, archs)
   );
+  const bundledIds = getBundledCbIdSet();
+  if (migrateLegacyCbIdsInState(state, bundledIds)) {
+    saveState(state);
+  }
   const cachedUser = getUserUploadedQuestionsSync();
   await purgeShadowedCbImports();
   if (cachedUser.length > 0) {
@@ -417,7 +522,7 @@ function computeDomainMasteryClient(
 ): Omit<DomainMastery, "id" | "section" | "name" | "weight_pct" | "question_range" | "skills" | "archetypes" | "question_count" | "imported_count"> {
   const base = Math.max(0, Math.min(7, baseBars));
   const priorRatio = base === 0 ? 0.5 : (base - 0.5) / 7.0;
-  const priorWeight = base === 0 ? 2.0 : 6.0;
+  const priorWeight = base === 0 ? 1.0 : 2.5;
   const diffWeights: Record<string, number> = { Easy: 1.0, Medium: 1.5, Hard: 2.2 };
 
   let weightedSum = priorRatio * priorWeight;
@@ -523,9 +628,14 @@ function computeHonestProjection(
       math_routing: "Untested",
       pacing_drag_pts: 0,
       verdict:
-        "Solve at least 5–10 mixed questions or take an Adaptive Practice Test so Open1600 can evaluate your real score level honestly.",
+        "Solve your first question or take an Adaptive Practice Test so Open1600 can evaluate your real score level live.",
     };
   }
+
+  const baselinePriorAcc =
+    state.settings.baseline_score > 0
+      ? Math.max(0.25, Math.min(0.95, (state.settings.baseline_score / 2 - 240) / 560))
+      : 0.55;
 
   const evalSection = (sec: SectionId) => {
     const secAtts = answered
@@ -537,9 +647,10 @@ function computeHonestProjection(
     }
 
     const weights: Record<string, number> = { Easy: 1.0, Medium: 1.5, Hard: 2.2 };
-    // Bayesian shrinkage toward realistic 55% baseline when few questions answered
-    let wOk = 4.0 * 0.55;
-    let wTot = 4.0;
+    // Light Bayesian prior so early 1-5 question sets visibly shift the live predicted score
+    const priorW = 1.5;
+    let wOk = priorW * baselinePriorAcc;
+    let wTot = priorW;
     let hardOk = 0;
     let hardTot = 0;
     for (const { a, q } of secAtts) {
@@ -563,11 +674,11 @@ function computeHonestProjection(
       est = mockScore;
     }
 
-    // Realistic SAT caps: low accuracy routes to Standard M2 (cap ~600); weak Hard accuracy caps >720
+    // Realistic SAT caps: low accuracy routes to Standard M2 (cap ~600 once sample >= 4); weak Hard accuracy caps >710
     const routing: "Hard Module 2" | "Borderline" | "Standard Module 2 (Cap ~600)" =
       blended >= 0.67 ? "Hard Module 2" : blended >= 0.59 ? "Borderline" : "Standard Module 2 (Cap ~600)";
 
-    if (routing === "Standard Module 2 (Cap ~600)") {
+    if (secAtts.length >= 4 && routing === "Standard Module 2 (Cap ~600)") {
       est = Math.min(600, est);
     }
     const hardAcc = hardTot > 0 ? hardOk / hardTot : null;
@@ -580,9 +691,24 @@ function computeHonestProjection(
   const rw = evalSection("reading_writing");
   const math = evalSection("math");
 
-  // Fill untested section conservatively from baseline or mirror if only 1 section tested
-  const rwEst = rw.est > 0 ? rw.est : 500;
-  const mathEst = math.est > 0 ? math.est : 500;
+  // Fill untested section from explicit baseline or a balanced pace blend anchored to tested section
+  const baselineHalf = state.settings.baseline_score > 0 ? roundTo10(state.settings.baseline_score / 2) : 0;
+  const rwEst =
+    rw.est > 0
+      ? rw.est
+      : baselineHalf > 0
+      ? baselineHalf
+      : math.est > 0
+      ? roundTo10(0.4 * 520 + 0.6 * math.est)
+      : 500;
+  const mathEst =
+    math.est > 0
+      ? math.est
+      : baselineHalf > 0
+      ? baselineHalf
+      : rw.est > 0
+      ? roundTo10(0.4 * 520 + 0.6 * rw.est)
+      : 500;
 
   let pacingDragPts = 0;
   if (rw.count >= 5 && rwAvgSec !== null && rwAvgSec > 90) pacingDragPts += 20;
@@ -614,9 +740,9 @@ function computeHonestProjection(
     verdictParts.push("On track for Hard Module 2 cutoffs, with recoverable points in Medium/Hard accuracy.");
   }
   if (rw.count === 0) {
-    verdictParts.push("R&W untested yet (using 500 baseline placeholder until you solve R&W items).");
+    verdictParts.push("R&W untested yet (estimated from baseline/overall pace until you solve R&W items).");
   } else if (math.count === 0) {
-    verdictParts.push("Math untested yet (using 500 baseline placeholder until you solve Math items).");
+    verdictParts.push("Math untested yet (estimated from baseline/overall pace until you solve Math items).");
   }
   if (weakDom) {
     verdictParts.push(`Biggest bottleneck: ${weakDom.name} (${weakDom.accuracy_pct}% accuracy).`);
@@ -667,7 +793,7 @@ export function computeDashboard(state = loadState()): DashboardData {
   const domains: DomainMastery[] = SEED.domains.map((dom) => {
     const domQs = activeQs.filter((q) => q.domain_id === dom.id);
     const importedCnt = domQs.filter((q) => q.source === "college_board_qb" || q.source === "college_board_linear").length;
-    const baseBars = state.domain_bars[dom.id] ?? dom.baseline_bars;
+    const baseBars = state.domain_bars[dom.id] ?? 0;
     const mastery = computeDomainMasteryClient(baseBars, attByDomain[dom.id] || []);
     const archSummaries = SEED.archetypes
       .filter((a) => a.domain_id === dom.id)
@@ -692,29 +818,45 @@ export function computeDashboard(state = loadState()): DashboardData {
     };
   });
 
-  // Compute projected scores (matching backend calibration)
-  let rwNum = 0;
-  let rwDen = 0;
-  let mNum = 0;
-  let mDen = 0;
-  for (const d of domains) {
-    if (d.bars <= 0) continue;
-    if (d.section === "reading_writing") {
-      rwNum += d.band_midpoint * d.weight_pct;
-      rwDen += d.weight_pct;
-    } else {
-      mNum += d.band_midpoint * d.weight_pct;
-      mDen += d.weight_pct;
+  const rwAvgSec = rwTimes.length ? +(rwTimes.reduce((s, v) => s + v, 0) / rwTimes.length).toFixed(1) : null;
+  const mathAvgSec = mathTimes.length ? +(mathTimes.reduce((s, v) => s + v, 0) / mathTimes.length).toFixed(1) : null;
+  const honestProjection = computeHonestProjection(state, domains, qById, rwAvgSec, mathAvgSec);
+
+  // Unify dashboard.scores with live honestProjection whenever user has answered >= 1 item or finished a mock
+  let rw_score = 0;
+  let math_score = 0;
+  let total_score = 0;
+  if (honestProjection.ready) {
+    rw_score = honestProjection.rw_est;
+    math_score = honestProjection.math_est;
+    total_score = honestProjection.score_mid;
+  } else {
+    let rwNum = 0;
+    let rwDen = 0;
+    let mNum = 0;
+    let mDen = 0;
+    for (const d of domains) {
+      if (d.bars <= 0) continue;
+      if (d.section === "reading_writing") {
+        rwNum += d.band_midpoint * d.weight_pct;
+        rwDen += d.weight_pct;
+      } else {
+        mNum += d.band_midpoint * d.weight_pct;
+        mDen += d.weight_pct;
+      }
     }
+    const rwRaw = rwDen ? rwNum / rwDen : 0;
+    const mRaw = mDen ? mNum / mDen : 0;
+    rw_score = rwDen ? roundTo10(rwRaw < 740 ? rwRaw * 0.96 : rwRaw) : 0;
+    math_score = mDen ? roundTo10(mRaw < 740 ? mRaw * 1.02 : mRaw) : 0;
+    if (state.settings.baseline_score > 0 && rw_score === 0 && math_score === 0) {
+      rw_score = roundTo10(state.settings.baseline_score / 2);
+      math_score = Math.max(200, Math.min(800, state.settings.baseline_score - rw_score));
+    } else if (state.settings.baseline_score > 0 && rw_score > 0 && math_score === 0) {
+      math_score = Math.max(200, Math.min(800, state.settings.baseline_score - rw_score));
+    }
+    total_score = rw_score + math_score;
   }
-  const rwRaw = rwDen ? rwNum / rwDen : 0;
-  const mRaw = mDen ? mNum / mDen : 0;
-  let rw_score = rwDen ? roundTo10(rwRaw < 740 ? rwRaw * 0.96 : rwRaw) : 0;
-  let math_score = mDen ? roundTo10(mRaw < 740 ? mRaw * 1.02 : mRaw) : 0;
-  if (state.attempts.length === 0 && state.settings.baseline_score && rw_score > 0) {
-    math_score = Math.max(200, Math.min(800, state.settings.baseline_score - rw_score));
-  }
-  const total_score = rw_score + math_score;
 
   const archetype_stats: ArchetypeStat[] = SEED.archetypes.map((a) => {
     const dom = SEED.domains.find((d) => d.id === a.domain_id)!;
@@ -773,10 +915,6 @@ export function computeDashboard(state = loadState()): DashboardData {
   const attSince = lastExport
     ? state.attempts.filter((a) => a.attempted_at > lastExport).length
     : state.attempts.length;
-
-  const rwAvgSec = rwTimes.length ? +(rwTimes.reduce((s, v) => s + v, 0) / rwTimes.length).toFixed(1) : null;
-  const mathAvgSec = mathTimes.length ? +(mathTimes.reduce((s, v) => s + v, 0) / mathTimes.length).toFixed(1) : null;
-  const honestProjection = computeHonestProjection(state, domains, qById, rwAvgSec, mathAvgSec);
 
   return {
     scores: { rw_score, math_score, total_score },

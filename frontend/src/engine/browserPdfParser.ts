@@ -618,7 +618,7 @@ export async function parsePdfFileInBrowser(
         if (
           /^Correct\s*Answer\s*:/i.test(t) ||
           /^\s*ID\s*:\s*[a-f0-9]+\s+Answer\b/i.test(t) ||
-          /^Rationale\b/i.test(t)
+          /^\s*Rationale(?:\s*:|\s*$)/.test(t)
         ) {
           splitPos = j;
           break;
@@ -658,11 +658,13 @@ export async function parsePdfFileInBrowser(
       let sawAnswerHeading = false;
 
       for (const ln of stemAndChoicesLines) {
-        const t = ln.text.trim();
-        if (/^Answer$/i.test(t)) {
+        const rawT = ln.text.trim();
+        if (/^Answer\s*$/i.test(rawT)) {
           sawAnswerHeading = true;
           continue;
         }
+        const t = rawT.replace(/^Answer\s+(?=[A-D][.)]\s*)/i, "");
+        if (t !== rawT) sawAnswerHeading = true;
         const mCh = /^([A-D])\.\s*(.*)$/.exec(t) || (sawAnswerHeading ? /^([A-D])\)\s*(.*)$/.exec(t) : null);
         if (mCh && (mCh[1] === "A" || activeChoice !== null || sawAnswerHeading)) {
           activeChoice = mCh[1].toUpperCase();
@@ -755,7 +757,7 @@ export async function parsePdfFileInBrowser(
       if (hasVectorMath) vectorMathCount += 1;
 
       questions.push({
-        id: `cb_${qid}`,
+        id: qid,
         source: "college_board_qb",
         assessment: "SAT",
         section: meta.section,

@@ -450,6 +450,13 @@ export function ImportLibraryView({
             {dashboard.include_non_official && <option value="community_hard">Non-Official Hard (32)</option>}
             <option value="gemini_generated">AI Variants &amp; Imports</option>
           </select>
+          <button
+            type="button"
+            className={`btn btn-sm ${sourceFilter === "college_board_qb" ? "btn-primary" : ""}`}
+            onClick={() => setSourceFilter(sourceFilter === "college_board_qb" ? "" : "college_board_qb")}
+          >
+            Official CB Only ({dashboard.bank_summary.official_cb_imported})
+          </button>
           <button type="button" className="btn" onClick={() => void loadQuestions()}>
             <Search size={14} /> Filter
           </button>
@@ -464,7 +471,7 @@ export function ImportLibraryView({
                 difficulties: diffFilter ? [diffFilter] : [],
                 sources: sourceFilter ? [sourceFilter] : [],
                 official_cb_only: sourceFilter === "college_board_qb" || sourceFilter === "college_board_linear",
-                exclude_bluebook: excludeBluebook,
+                exclude_bluebook: sourceFilter === "college_board_qb" || sourceFilter === "college_board_linear" ? false : excludeBluebook,
                 limit: 15,
                 title: archetypeFilter
                   ? `${archetypeFilter} Bank Drill`
@@ -512,6 +519,9 @@ export function ImportLibraryView({
                     </span>
                   )}
                   <span className={`pill pill-${q.difficulty.toLowerCase()}`}>{q.difficulty}</span>
+                  {(q.source === "college_board_qb" || q.source === "college_board_linear") && (
+                    <span className="pill pill-blue">Official CB</span>
+                  )}
                   {q.is_non_official && <span className="pill pill-non-official">Non-Official</span>}
                   {q.variant_verified && <span className="pill pill-easy">Verified Variant</span>}
                   {q.has_visual && (
@@ -543,6 +553,9 @@ export function ImportLibraryView({
                   </span>
                 )}
                 <span className={`pill pill-${selectedQ.difficulty.toLowerCase()}`}>{selectedQ.difficulty}</span>
+                {(selectedQ.source === "college_board_qb" || selectedQ.source === "college_board_linear") && (
+                  <span className="pill pill-blue">Official CB</span>
+                )}
                 {selectedQ.is_non_official && <span className="pill pill-non-official">Non-Official</span>}
               </div>
 
@@ -567,22 +580,37 @@ export function ImportLibraryView({
               <PdfCropCanvas pdfKey={selectedQ.pdf_ref.pdf_key} spans={selectedQ.pdf_ref.stem_spans} caption="Original College Board Question View" />
             )}
             {selectedQ.image_path && (
-              <img
-                src={resolveMediaSrc(selectedQ.image_path)}
-                alt={`Crop for ${selectedQ.id}`}
-                style={{ width: "100%", borderRadius: "8px", border: "1px solid var(--border-subtle)" }}
-              />
+              <div
+                style={{
+                  background: "#ffffff",
+                  padding: "10px",
+                  borderRadius: "8px",
+                  border: "1px solid var(--border-subtle)",
+                }}
+              >
+                <img
+                  src={resolveMediaSrc(selectedQ.image_path)}
+                  alt={`Crop for ${selectedQ.id}`}
+                  style={{ width: "100%", display: "block" }}
+                />
+              </div>
             )}
-            {selectedQ.passage && <MathText text={selectedQ.passage} />}
-            <MathText text={selectedQ.prompt} />
-            {selectedQ.choices.length > 0 && (
-              <ul style={{ margin: 0, paddingLeft: "18px" }}>
-                {selectedQ.choices.map((c) => (
-                  <li key={c.label}>
-                    <strong>{c.label}.</strong> <MathText text={c.text} />
-                  </li>
-                ))}
-              </ul>
+            {!(selectedQ.section === "math" && Boolean(selectedQ.image_path)) && (
+              <>
+                {selectedQ.passage && !(selectedQ.section === "reading_writing" && Boolean(selectedQ.image_path)) && (
+                  <MathText text={selectedQ.passage} />
+                )}
+                <MathText text={selectedQ.prompt} />
+                {selectedQ.choices.length > 0 && selectedQ.choices.some((c) => Boolean(c.text.trim())) && (
+                  <ul style={{ margin: 0, paddingLeft: "18px" }}>
+                    {selectedQ.choices.map((c) => (
+                      <li key={c.label}>
+                        <strong>{c.label}.</strong> <MathText text={c.text} />
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </>
             )}
             <ComprehensiveExplanation
               question={selectedQ}

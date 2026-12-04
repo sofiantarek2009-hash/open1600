@@ -29,14 +29,19 @@ interface DashboardViewProps {
 function DomainScoreCard({
   dom,
   archetypes,
+  cbOnly,
   onStartDrill,
 }: {
   dom: DomainMastery;
   archetypes: ArchetypeDef[];
+  cbOnly: boolean;
   onStartDrill: (opts: Record<string, unknown>) => void;
 }) {
   const [expanded, setExpanded] = useState(false);
   const domArchetypes = archetypes.filter((a) => a.domain_id === dom.id);
+  const cbScopeOpts = cbOnly
+    ? { official_cb_only: true, sources: ["college_board_qb", "college_board_linear"], exclude_bluebook: false }
+    : {};
 
   return (
     <article className="domain-card">
@@ -93,7 +98,8 @@ function DomainScoreCard({
                     mode: "archetype_drill",
                     archetype_codes: [a.code],
                     limit: 10,
-                    title: `${a.code}: ${a.name}`,
+                    title: `${a.code}: ${a.name}${cbOnly ? " (Official CB)" : ""}`,
+                    ...cbScopeOpts,
                   })
                 }
               >
@@ -116,7 +122,8 @@ function DomainScoreCard({
                   mode: "domain_drill",
                   domain_ids: [dom.id],
                   limit: 12,
-                  title: `${dom.name} Drill`,
+                  title: `${dom.name} Drill${cbOnly ? " (Official CB)" : ""}`,
+                  ...cbScopeOpts,
                 })
               }
             >
@@ -139,6 +146,7 @@ export function DashboardView({
   onOpenProgressCard,
 }: DashboardViewProps) {
   const [sectionTab, setSectionTab] = useState<"all" | "reading_writing" | "math">("all");
+  const [cbOnly, setCbOnly] = useState<boolean>(dashboard.bank_summary.official_cb_imported > 0);
   const [simOpen, setSimOpen] = useState(false);
   const [simBars, setSimBars] = useState<Record<string, number>>(() => {
     const m: Record<string, number> = {};
@@ -149,18 +157,26 @@ export function DashboardView({
   const simScore = api.simulateWhatIf(simBars);
   const rwDomains = dashboard.domains.filter((d) => d.section === "reading_writing");
   const mathDomains = dashboard.domains.filter((d) => d.section === "math");
-  const deltaFromBaseline = dashboard.scores.total_score - dashboard.baseline.score;
-  const pctGapClosed = Math.max(
-    0,
-    Math.min(
-      100,
-      Math.round(
-        ((dashboard.scores.total_score - dashboard.baseline.score) /
-          Math.max(10, dashboard.target_score - dashboard.baseline.score)) *
-          100
-      )
-    )
-  );
+  const hasBaseline = dashboard.baseline.score > 0;
+  const deltaFromBaseline = hasBaseline ? dashboard.scores.total_score - dashboard.baseline.score : 0;
+  const pctGapClosed =
+    dashboard.scores.total_score > 0
+      ? Math.max(
+          0,
+          Math.min(
+            100,
+            Math.round(
+              ((dashboard.scores.total_score - (hasBaseline ? dashboard.baseline.score : 400)) /
+                Math.max(10, dashboard.target_score - (hasBaseline ? dashboard.baseline.score : 400))) *
+                100
+            )
+          )
+        )
+      : 0;
+
+  const cbScope = cbOnly
+    ? { official_cb_only: true, sources: ["college_board_qb", "college_board_linear"], exclude_bluebook: false }
+    : {};
 
   const slowestOrWeak = [...dashboard.archetype_stats]
     .filter((a) => a.attempts_count > 0 && ((a.accuracy_pct ?? 100) < 85 || (a.avg_time_sec ?? 0) > (a.section === "reading_writing" ? 75 : 100)))
@@ -202,7 +218,7 @@ export function DashboardView({
                 </h1>
                 <p className="page-subtitle tabular" style={{ marginTop: "4px" }}>
                   R&amp;W ~<strong>{honest.rw_est}</strong> ({honest.rw_routing}) · Math ~<strong>{honest.math_est}</strong> ({honest.math_routing})
-                  {dashboard.baseline.score > 0 && deltaFromBaseline > 0 ? ` · +${deltaFromBaseline} vs baseline` : ""}
+                  {hasBaseline && deltaFromBaseline > 0 ? ` · +${deltaFromBaseline} vs baseline` : ""}
                 </p>
                 <p style={{ margin: "6px 0 0", fontSize: "0.86rem", color: "var(--text-primary)", maxWidth: "68ch", lineHeight: 1.5 }}>
                   <strong>Reality check:</strong> {honest.verdict}
@@ -211,67 +227,121 @@ export function DashboardView({
             ) : (
               <>
                 <h1 className="page-title tabular">
-                  {dashboard.scores.total_score > 0 ? `Baseline Score: ${dashboard.scores.total_score}` : "Open1600 Digital SAT Prep"}{" "}
+                  {hasBaseline ? `Baseline Score: ${dashboard.scores.total_score}` : "Open1600 Digital SAT Prep"}{" "}
                   <span style={{ fontSize: "0.95rem", fontWeight: 550, color: "var(--text-secondary)" }}>
                     / {dashboard.target_score} goal
                   </span>
                 </h1>
                 <p className="page-subtitle" style={{ marginTop: "4px", maxWidth: "66ch" }}>
                   {honest?.verdict ||
-                    "Solve at least 5–10 mixed questions or take an in-app Adaptive SAT Practice Test for an honest score read."}
+                    "Solve your first question or take an Adaptive Practice Test for a live score prediction."}
                 </p>
               </>
             )}
           </div>
 
-          <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center" }}>
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={() =>
-                onStartDrill({
-                  mode: "rapid_drill",
-                  limit: 10,
-                  title: "Instant 10-Question Mixed Drill",
-                })
-              }
-            >
-              <Play size={14} /> Start Practice Drill
-            </button>
-            <button
-              type="button"
-              className="btn"
-              onClick={() =>
-                onStartDrill({
-                  mode: "adaptive_mock",
-                  mock_scale: "full",
-                  adaptive_scope: "full",
-                  title: "Full Adaptive SAT Practice Test (98 Qs)",
-                })
-              }
-            >
-              <Clock size={14} /> Full Adaptive Test
-            </button>
-            {dashboard.mistakes_summary.total_unresolved > 0 ? (
+          <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: "8px" }}>
+            {dashboard.bank_summary.official_cb_imported > 0 && (
+              <label
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "6px",
+                  padding: "4px 10px",
+                  borderRadius: "var(--radius-sm)",
+                  background: cbOnly ? "var(--cb-blue-soft)" : "var(--bg-subtle)",
+                  border: `1px solid ${cbOnly ? "var(--brand-primary)" : "var(--border-subtle)"}`,
+                  fontSize: "0.78rem",
+                  fontWeight: 650,
+                  cursor: "pointer",
+                }}
+              >
+                <input type="checkbox" checked={cbOnly} onChange={(e) => setCbOnly(e.target.checked)} />
+                Strictly Official CB Only ({dashboard.bank_summary.official_cb_imported.toLocaleString()} Qs)
+              </label>
+            )}
+            <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center", justifyContent: "flex-end" }}>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() =>
+                  onStartDrill({
+                    mode: "practice",
+                    section: "math",
+                    limit: 10,
+                    title: cbOnly ? "Math Drill (Official CB)" : "Math Mixed Drill",
+                    ...cbScope,
+                  })
+                }
+              >
+                <Play size={14} /> Drill Math{cbOnly ? " (CB)" : ""}
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() =>
+                  onStartDrill({
+                    mode: "practice",
+                    section: "reading_writing",
+                    limit: 10,
+                    title: cbOnly ? "R&W Drill (Official CB)" : "R&W Mixed Drill",
+                    ...cbScope,
+                  })
+                }
+              >
+                <Play size={14} /> Drill R&amp;W{cbOnly ? " (CB)" : ""}
+              </button>
               <button
                 type="button"
                 className="btn"
                 onClick={() =>
                   onStartDrill({
-                    mode: "mistake_review",
-                    only_missed: true,
-                    limit: Math.min(15, dashboard.mistakes_summary.total_unresolved),
-                    title: `Wrong Pool Drill (${dashboard.mistakes_summary.total_unresolved} Qs)`,
+                    mode: "rapid_drill",
+                    limit: 10,
+                    title: cbOnly ? "10-Q Mixed Official CB Drill" : "Instant 10-Question Mixed Drill",
+                    ...cbScope,
                   })
                 }
               >
-                <Target size={14} /> Wrong Pool ({dashboard.mistakes_summary.total_unresolved})
+                Mixed Drill
               </button>
-            ) : (
-              <button type="button" className="btn" onClick={() => onNavigate("analytics")}>
-                <Activity size={14} /> Weaknesses
+              <button
+                type="button"
+                className="btn"
+                onClick={() =>
+                  onStartDrill({
+                    mode: "adaptive_mock",
+                    mock_scale: "full",
+                    adaptive_scope: "full",
+                    title: cbOnly ? "Full Adaptive SAT Test (Official CB)" : "Full Adaptive SAT Practice Test (98 Qs)",
+                    ...cbScope,
+                  })
+                }
+              >
+                <Clock size={14} /> Full Adaptive Test
               </button>
-            )}
+              {dashboard.mistakes_summary.total_unresolved > 0 ? (
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() =>
+                    onStartDrill({
+                      mode: "mistake_review",
+                      only_missed: true,
+                      limit: Math.min(15, dashboard.mistakes_summary.total_unresolved),
+                      title: `Wrong Pool Drill (${dashboard.mistakes_summary.total_unresolved} Qs)`,
+                      ...cbScope,
+                    })
+                  }
+                >
+                  <Target size={14} /> Wrong Pool ({dashboard.mistakes_summary.total_unresolved})
+                </button>
+              ) : (
+                <button type="button" className="btn" onClick={() => onNavigate("analytics")}>
+                  <Activity size={14} /> Weaknesses
+                </button>
+              )}
+            </div>
           </div>
         </div>
 
@@ -379,25 +449,36 @@ export function DashboardView({
 
       {/* 8-Domain Mastery Cards */}
       <section className="card">
-        <div className="cb-tabs" role="tablist" aria-label="Filter Score Details">
-          {(
-            [
-              ["all", "All Questions"],
-              ["reading_writing", "Reading and Writing"],
-              ["math", "Math"],
-            ] as const
-          ).map(([key, label]) => (
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px" }}>
+          <div className="cb-tabs" role="tablist" aria-label="Filter Score Details" style={{ flex: 1 }}>
+            {(
+              [
+                ["all", "All Questions"],
+                ["reading_writing", "Reading and Writing"],
+                ["math", "Math"],
+              ] as const
+            ).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                role="tab"
+                aria-selected={sectionTab === key}
+                className={`cb-tab ${sectionTab === key ? "active" : ""}`}
+                onClick={() => setSectionTab(key)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          {dashboard.bank_summary.official_cb_imported > 0 && (
             <button
-              key={key}
               type="button"
-              role="tab"
-              aria-selected={sectionTab === key}
-              className={`cb-tab ${sectionTab === key ? "active" : ""}`}
-              onClick={() => setSectionTab(key)}
+              className={`btn btn-sm ${cbOnly ? "btn-primary" : ""}`}
+              onClick={() => setCbOnly((v) => !v)}
             >
-              {label}
+              {cbOnly ? "Official CB Only: ON" : "Official CB Only: OFF"}
             </button>
-          ))}
+          )}
         </div>
 
         {(sectionTab === "all" || sectionTab === "reading_writing") && (
@@ -405,7 +486,7 @@ export function DashboardView({
             <h2 className="domain-section-title">Reading and Writing</h2>
             <div className="domain-grid">
               {rwDomains.map((dom) => (
-                <DomainScoreCard key={dom.id} dom={dom} archetypes={archetypes} onStartDrill={onStartDrill} />
+                <DomainScoreCard key={dom.id} dom={dom} archetypes={archetypes} cbOnly={cbOnly} onStartDrill={onStartDrill} />
               ))}
             </div>
           </div>
@@ -416,7 +497,7 @@ export function DashboardView({
             <h2 className="domain-section-title">Math</h2>
             <div className="domain-grid">
               {mathDomains.map((dom) => (
-                <DomainScoreCard key={dom.id} dom={dom} archetypes={archetypes} onStartDrill={onStartDrill} />
+                <DomainScoreCard key={dom.id} dom={dom} archetypes={archetypes} cbOnly={cbOnly} onStartDrill={onStartDrill} />
               ))}
             </div>
           </div>

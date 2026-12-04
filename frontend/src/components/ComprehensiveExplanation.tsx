@@ -168,15 +168,36 @@ export function ComprehensiveExplanation({
       )}
 
       {question.rationale_image_path && (
-        <img
-          src={resolveMediaSrc(question.rationale_image_path)}
-          alt={`Rationale graphic for ${question.id}`}
-          style={{ maxWidth: "100%", borderRadius: "8px", border: "1px solid var(--border-subtle)" }}
-        />
+        <div
+          className="card"
+          style={{
+            padding: "12px 14px",
+            background: "var(--bg-surface)",
+            borderColor: "var(--border-subtle)",
+          }}
+        >
+          <div style={{ fontSize: "0.78rem", fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.04em", color: "var(--text-secondary)", marginBottom: "8px" }}>
+            Official College Board Step-by-Step Solution
+          </div>
+          <div
+            style={{
+              background: "#ffffff",
+              padding: "10px",
+              borderRadius: "8px",
+              border: "1px solid var(--border-subtle)",
+            }}
+          >
+            <img
+              src={resolveMediaSrc(question.rationale_image_path)}
+              alt={`Rationale graphic for ${question.id}`}
+              style={{ maxWidth: "100%", display: "block" }}
+            />
+          </div>
+        </div>
       )}
 
-      {/* Step-by-Step Explanation */}
-      {rich.parsed.correctExplanation && (
+      {/* Step-by-Step Explanation (suppressed on Math CB items where crisp _r.webp preserves every equation) */}
+      {rich.parsed.correctExplanation && !(question.section === "math" && Boolean(question.rationale_image_path)) && (
         <div
           className="card"
           style={{
@@ -209,7 +230,7 @@ export function ComprehensiveExplanation({
       )}
 
       {/* Why Every Other Choice Is Wrong (Collapsible to avoid clutter) */}
-      {distractorEntries.length > 0 && (
+      {distractorEntries.length > 0 && !(question.section === "math" && Boolean(question.rationale_image_path)) && (
         <div
           className="card"
           style={{

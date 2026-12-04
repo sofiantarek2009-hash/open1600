@@ -7,12 +7,24 @@ const ANSWER_TAIL_RE = /\s*(?:ID\s*:\s*[a-z0-9_-]{5,16}\s+Answer\b|Correct\s*Ans
 function fixSplitGlyphs(s: string): string {
   return s
     .replace(/\bEar\s+th\b/g, "Earth")
-    .replace(/\baver\s+age\b/gi, "average")
+    .replace(/\bgr\s+aph/gi, "graph")
+    .replace(/\baver\s+ag(e|es|ed|ing)\b/gi, "averag$1")
     .replace(/\brepor\s+t/gi, "report")
     .replace(/\bpar\s+t/gi, "part")
+    .replace(/\bpor\s+t(raits?|ray(?:s|ed|ing|al)?|ions?)/gi, "port$1")
     .replace(/\bpropor\s+t/gi, "proport")
-    .replace(/\bver\s+tebrate/gi, "vertebrate")
-    .replace(/\bcer\s+tain/gi, "certain");
+    .replace(/\bver\s+t(ex|ices|ical|ebrate)/gi, "vert$1")
+    .replace(/\buncer\s+tain/gi, "uncertain")
+    .replace(/\bcer\s+tain/gi, "certain")
+    .replace(/\bproper\s+t(y|ies)/gi, "propert$1")
+    .replace(/\bFur\s+ther(more)?/gi, "Further$1")
+    .replace(/\bNever\s+theless/gi, "Nevertheless")
+    .replace(/\btur\s+tle(s?)/gi, "turtle$1")
+    .replace(/\bwor\s+th/gi, "worth")
+    .replace(/\bMacAr\s+thur\b/g, "MacArthur")
+    .replace(/([A-Za-z0-9])\s+-([a-z])/g, "$1-$2")
+    .replace(/([A-Za-z])-\s+(?!(?:and|or|to|but|nor)\b)([a-z])/g, "$1-$2")
+    .replace(/([A-Za-z0-9°\)”"’])\s+([.,;:?!])/g, "$1$2");
 }
 
 /** Remove PDF table headers and answer/rationale leakage that must never appear in a question stem. */
@@ -23,13 +35,13 @@ export function cleanStemText(text: string): string {
   s = s.replace(LEADING_ID_RE, "");
   s = s.replace(ANSWER_TAIL_RE, "");
   s = s.replace(/\s*\bAnswer\s*$/i, "");
-  // Join hard line wraps inside a sentence but keep real paragraph breaks.
-  s = s.replace(/([^\n])\n(?!\n)\s*([^\n])/g, "$1 $2");
+  // Join hard line wraps inside a sentence while preserving paragraph & bullet breaks.
+  s = s.replace(/(?<!\n)\n(?!\n)(?![•▪◦●\-]\s|Text\s+[12]\b)\s*/g, " ");
   return fixSplitGlyphs(s.replace(/[ \t]{2,}/g, " ")).trim();
 }
 
 function needsCleaning(text: string): boolean {
-  return /Assessment\s+T\s?est|Correct\s*Answer\s*:|\bID\s*:\s*[a-z0-9_-]{5,16}\s+Answer\b|^\s*(?:Question\s+)?ID\s*:|\bAnswer\s*$/i.test(
+  return /Assessment\s+T\s?est|Correct\s*Answer\s*:|\bID\s*:\s*[a-z0-9_-]{5,16}\s+Answer\b|^\s*(?:Question\s+)?ID\s*:|\bAnswer\s*$|\b(?:gr\s+aph|Ear\s+th|proper\s+ty|ver\s+tex|tur\s+tles?|MacAr\s+thur)\b|[A-Za-z0-9]\s+-[a-z]|[A-Za-z0-9°”’]\s+[.,;:?!]/i.test(
     text
   );
 }

@@ -167,7 +167,7 @@ export function AnalyticsView({ dashboard, analytics, onStartDrill, onDrillSimil
               <h2 className="tabular" style={{ margin: "8px 0 4px", fontSize: "1.22rem" }}>
                 {honest.ready
                   ? `Honest Range: ${honest.score_low}–${honest.score_high} (Est. ${honest.score_mid})`
-                  : "Solve 5+ Mixed Questions for an Honest Score Read"}
+                  : "Solve Your First Question for a Live Score Read"}
               </h2>
               <p style={{ margin: 0, fontSize: "0.88rem", color: "var(--text-primary)", lineHeight: 1.55 }}>{honest.verdict}</p>
             </div>
