@@ -509,7 +509,7 @@ function computeHonestProjection(
     (s) => s.status === "completed" && s.mode === "adaptive_mock" && (s.projected_rw || s.projected_math)
   );
   const sampleSize = answered.length;
-  if (sampleSize < 5 && completedMocks.length === 0) {
+  if (sampleSize < 1 && completedMocks.length === 0) {
     return {
       ready: false,
       confidence: "insufficient",
