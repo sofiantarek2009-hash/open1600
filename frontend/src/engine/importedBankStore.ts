@@ -145,8 +145,10 @@ export function getBundledCbIdSet(): Set<string> {
 }
 
 export function isShadowedOrCorruptedCbImport(q: Question, bundledIds = getBundledCbIdSet()): boolean {
+  const cid = canonicalCbId(q.id);
+  if (bundledIds.has(cid)) return true;
+  if (/^(?:cb|qb)[_-]+/i.test(String(q.id || "").trim())) return true;
   if (!CB_SOURCE_SET.has(q.source)) return false;
-  if (bundledIds.has(canonicalCbId(q.id))) return true;
   if (q.section === "math" && !q.image_path && (!q.pdf_ref || q.pdf_ref.stem_spans.length === 0)) {
     return true;
   }

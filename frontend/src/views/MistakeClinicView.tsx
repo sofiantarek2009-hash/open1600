@@ -310,7 +310,7 @@ export function MistakeClinicView({
                 <PdfCropCanvas pdfKey={c.question.pdf_ref.pdf_key} spans={c.question.pdf_ref.stem_spans} />
               )}
 
-              {c.question.image_path && c.question.has_visual && (
+              {c.question.image_path && (
                 <div
                   style={{
                     background: "#ffffff",
@@ -329,7 +329,13 @@ export function MistakeClinicView({
               )}
 
               {!c.question.pdf_ref?.has_vector_math && !(c.question.section === "math" && Boolean(c.question.image_path)) && (
-                <MathText text={c.question.passage ? `${c.question.passage}\n\n${c.question.prompt}` : c.question.prompt} />
+                <MathText
+                  text={
+                    c.question.passage && !(c.question.section === "reading_writing" && Boolean(c.question.image_path))
+                      ? `${c.question.passage}\n\n${c.question.prompt}`
+                      : c.question.prompt
+                  }
+                />
               )}
 
               <div style={{ fontSize: "0.84rem", color: "var(--text-secondary)" }}>

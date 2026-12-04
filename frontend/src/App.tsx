@@ -64,6 +64,7 @@ export function App() {
   const [moreToolsOpen, setMoreToolsOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [updateAvailable, setUpdateAvailable] = useState(false);
 
   const notify = useCallback((msg: string) => {
     setToast(msg);
@@ -134,6 +135,45 @@ export function App() {
     };
     window.addEventListener("storage", onStorage);
     return () => window.removeEventListener("storage", onStorage);
+  }, []);
+
+  // Detect live production deployments on focus/visibility/poll so open tabs never get stuck on old bundles
+  useEffect(() => {
+    const runningSrc = document
+      .querySelector<HTMLScriptElement>('script[type="module"][src*="/assets/"]')
+      ?.getAttribute("src");
+    if (!runningSrc) return;
+
+    let cancelled = false;
+    const checkUpdate = async () => {
+      try {
+        const resp = await fetch("/index.html", { cache: "no-store" });
+        if (!resp.ok || cancelled) return;
+        const html = await resp.text();
+        const match = /<script\b[^>]*\bsrc=["'](\/assets\/index-[^"']+\.js)["']/i.exec(html);
+        if (match && match[1] !== runningSrc && !cancelled) {
+          setUpdateAvailable(true);
+        }
+      } catch {
+        // Ignore offline/network errors during update polling
+      }
+    };
+
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") {
+        void checkUpdate();
+      }
+    };
+
+    window.addEventListener("focus", checkUpdate);
+    document.addEventListener("visibilitychange", onVisibility);
+    const interval = window.setInterval(checkUpdate, 90_000);
+    return () => {
+      cancelled = true;
+      window.removeEventListener("focus", checkUpdate);
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.clearInterval(interval);
+    };
   }, []);
 
   const navigate = useCallback(
@@ -452,6 +492,40 @@ export function App() {
       )}
 
       <div className="workspace-main">
+        {updateAvailable && (
+          <div
+            role="status"
+            aria-live="polite"
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: "10px",
+              flexWrap: "wrap",
+              padding: "8px 16px",
+              background: "var(--cb-blue-soft)",
+              borderBottom: "1px solid var(--brand-primary)",
+              fontSize: "0.84rem",
+            }}
+          >
+            <span>
+              <strong>Update ready:</strong> A newer version of Open1600 is live (your progress is saved).
+            </span>
+            <div style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
+              <button type="button" className="btn btn-primary btn-sm" onClick={() => window.location.reload()}>
+                Reload to Update
+              </button>
+              <button
+                type="button"
+                className="btn btn-icon btn-sm"
+                aria-label="Dismiss update notification"
+                onClick={() => setUpdateAvailable(false)}
+              >
+                <X size={14} />
+              </button>
+            </div>
+          </div>
+        )}
         <main className="main-container">
           {view === "dashboard" && (
             <DashboardView

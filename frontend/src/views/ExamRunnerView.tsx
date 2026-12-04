@@ -607,7 +607,9 @@ export function ExamRunnerView({
     );
   }
 
-  const hasSplitPassage = q.section === "reading_writing" || Boolean(q.passage);
+  const hasSplitPassage =
+    q.section === "reading_writing" ||
+    (Boolean(q.passage) && !(q.section === "math" && Boolean(q.image_path)));
   const currentHighlights = highlightsByQ[q.id] || [];
   const isSplitDesmosActive = showDesmos && desmosLayout === "split";
   const hasPdfStem = Boolean(q.pdf_ref && q.pdf_ref.stem_spans.length > 0);
