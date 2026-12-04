@@ -362,6 +362,7 @@ export function ExamRunnerView({
           }
 
           if (ans.trim()) {
+            onComplete();
             if (isOk) {
               setStreak((s) => s + 1);
             } else {

@@ -48,7 +48,14 @@ export function TestHubView({
   useEffect(() => {
     setSessions(dashboard.recent_sessions);
     setExcludeBluebook(dashboard.exclude_bluebook);
-  }, [dashboard.recent_sessions, dashboard.exclude_bluebook]);
+    setSourceMode((prev) =>
+      prev === "cb_only" && !dashboard.include_non_official
+        ? "cb_only"
+        : dashboard.include_non_official
+          ? "all_plus_non_official"
+          : "cb_plus_builtin"
+    );
+  }, [dashboard.recent_sessions, dashboard.exclude_bluebook, dashboard.include_non_official]);
 
   const visibleDomains = dashboard.domains.filter((d) => !section || d.section === section);
   const visibleArchetypes = archetypes.filter((a) => {
@@ -75,6 +82,7 @@ export function TestHubView({
     try {
       const updated = await api.updateDiagnostic({ include_non_official: checked });
       onDashboardUpdated(updated);
+      setSourceMode(checked ? "all_plus_non_official" : officialCbOnly ? "cb_only" : "cb_plus_builtin");
       onNotify(
         checked
           ? "Enabled 32 Non-Official Hard Module 2 questions."
@@ -110,15 +118,31 @@ export function TestHubView({
     setSourceMode(modeChoice);
     if (modeChoice === "cb_only") {
       setOfficialCbOnly(true);
+      if (dashboard.include_non_official) {
+        setTogglingNonOfficial(true);
+        try {
+          const updated = await api.updateDiagnostic({ include_non_official: false });
+          onDashboardUpdated(updated);
+        } finally {
+          setTogglingNonOfficial(false);
+        }
+      }
+      onNotify(`Source filter set: Official CB Only (${dashboard.bank_summary.official_cb_imported} questions).`);
     } else if (modeChoice === "cb_plus_builtin") {
       setOfficialCbOnly(false);
       if (dashboard.include_non_official) {
         await handleToggleNonOfficial(false);
+      } else {
+        onNotify(
+          `Source filter set: Official CB + Built-In (${dashboard.bank_summary.official_cb_imported + dashboard.bank_summary.builtin_questions} questions).`
+        );
       }
     } else {
       setOfficialCbOnly(false);
       if (!dashboard.include_non_official) {
         await handleToggleNonOfficial(true);
+      } else {
+        onNotify(`Source filter set: All Active + Non-Official Hard & Generated (${dashboard.bank_summary.total_active_questions} questions).`);
       }
     }
   };
@@ -430,7 +454,11 @@ export function TestHubView({
       <section className="card" style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px" }}>
           <h2 className="tabular" style={{ margin: 0, fontSize: "1.08rem", display: "flex", alignItems: "center", gap: "8px" }}>
-            <SlidersHorizontal size={17} /> Custom Drill Builder ({dashboard.bank_summary.total_active_questions} active Qs)
+            <SlidersHorizontal size={17} /> Custom Drill Builder (
+            {sourceMode === "cb_only"
+              ? dashboard.bank_summary.official_cb_imported
+              : dashboard.bank_summary.total_active_questions}{" "}
+            active Qs)
           </h2>
           <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
             <button type="button" className={`btn btn-sm ${mode === "rapid_drill" ? "btn-primary" : ""}`} onClick={() => setMode("rapid_drill")}>

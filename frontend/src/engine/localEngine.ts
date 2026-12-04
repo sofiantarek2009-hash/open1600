@@ -335,6 +335,10 @@ function roundTo10(v: number): number {
   return Math.max(200, Math.min(800, Math.round(v / 10) * 10));
 }
 
+function roundTotalTo10(v: number): number {
+  return Math.max(400, Math.min(1600, Math.round(v / 10) * 10));
+}
+
 function scoreSection(m1Ok: number, m1Tot: number, m2Ok: number, m2Tot: number, hard: boolean): number {
   const r1 = m1Tot > 0 ? m1Ok / m1Tot : 0;
   const r2 = m2Tot > 0 ? m2Ok / m2Tot : r1;
@@ -580,12 +584,12 @@ function computeHonestProjection(
   if (rw.count >= 5 && rwAvgSec !== null && rwAvgSec > 90) pacingDragPts += 20;
   if (math.count >= 5 && mathAvgSec !== null && mathAvgSec > 120) pacingDragPts += 20;
 
-  const rawMid = Math.max(400, Math.min(1600, roundTo10(rwEst + mathEst - pacingDragPts)));
+  const rawMid = roundTotalTo10(rwEst + mathEst - pacingDragPts);
   const confidence: "early" | "moderate" | "high" =
     completedMocks.length > 0 || sampleSize >= 60 ? "high" : sampleSize >= 25 ? "moderate" : "early";
   const spread = confidence === "high" ? 20 : confidence === "moderate" ? 30 : 50;
-  const scoreLow = Math.max(400, roundTo10(rawMid - spread));
-  const scoreHigh = Math.min(1600, roundTo10(rawMid + spread));
+  const scoreLow = roundTotalTo10(rawMid - spread);
+  const scoreHigh = roundTotalTo10(rawMid + spread);
 
   const weakDom = [...domains]
     .filter((d) => d.attempts_count > 0 && (d.accuracy_pct ?? 100) < 75)
@@ -604,6 +608,11 @@ function computeHonestProjection(
     verdictParts.push("Clearing Hard Module 2 routing cleanly; last 50–100 points depend on Hard-tier precision.");
   } else {
     verdictParts.push("On track for Hard Module 2 cutoffs, with recoverable points in Medium/Hard accuracy.");
+  }
+  if (rw.count === 0) {
+    verdictParts.push("R&W untested yet (using 500 baseline placeholder until you solve R&W items).");
+  } else if (math.count === 0) {
+    verdictParts.push("Math untested yet (using 500 baseline placeholder until you solve Math items).");
   }
   if (weakDom) {
     verdictParts.push(`Biggest bottleneck: ${weakDom.name} (${weakDom.accuracy_pct}% accuracy).`);

@@ -136,13 +136,19 @@ export function App() {
     return () => window.removeEventListener("storage", onStorage);
   }, []);
 
-  const navigate = useCallback((nextView: AppView, extra?: { playbookTab?: string }) => {
-    if (extra?.playbookTab) setPlaybookTab(extra.playbookTab);
-    if (nextView !== "runner") setFocusMode(false);
-    setView(nextView);
-    setMobileMenuOpen(false);
-    window.scrollTo({ top: 0, behavior: "smooth" });
-  }, []);
+  const navigate = useCallback(
+    (nextView: AppView, extra?: { playbookTab?: string }) => {
+      if (extra?.playbookTab) setPlaybookTab(extra.playbookTab);
+      if (nextView !== "runner") setFocusMode(false);
+      if (nextView === "mistakes" || nextView === "analytics" || nextView === "dashboard" || nextView === "test_hub") {
+        void refreshDashboard();
+      }
+      setView(nextView);
+      setMobileMenuOpen(false);
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    },
+    [refreshDashboard]
+  );
 
   const startDrill = useCallback(
     async (opts: Record<string, unknown>) => {
